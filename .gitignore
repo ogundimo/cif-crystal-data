@@ -1,0 +1,13 @@
+node_modules/
+.tools/
+dist/
+dist-electron/
+release/
+out/
+.dist/
+*.db
+*.log
+.DS_Store
+
+__pycache__/
+*.pyc

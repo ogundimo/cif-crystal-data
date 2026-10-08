@@ -1,0 +1,1 @@
+Vendored xrd_parsers.py from https://github.com/bracerino/xrd-file-converter at commit e25c4ba6a10ab171438874ecaacf178a580ffbca. Used by engine/convert_pxrd.py with a headless Streamlit message adapter. Upstream source is unmodified.

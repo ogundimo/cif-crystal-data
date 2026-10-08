@@ -1,0 +1,154 @@
+/* Local, offline typography for the desktop refinement interface. */
+:root:not([data-theme="dark"]) {
+  --bg: #fff !important;
+  --panel: #fff !important;
+  --surface: #fff !important;
+  --fg: #202020 !important;
+  --muted: #606770 !important;
+  background-color: #fff;
+  color: var(--fg);
+  color-scheme: light !important;
+}
+:root, body {
+  background-color: var(--bg);
+  color: var(--fg);
+  --desktop-font: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  --mono-family: var(--desktop-font);
+  --text: 15px;
+  --text-sm: 14px;
+  --text-xs: 13px;
+  font-family: var(--desktop-font);
+  font-size: 15px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+button, input, select, textarea, .mono {
+  font-family: var(--desktop-font);
+}
+button { font-weight: 500; }
+strong, b, th { font-weight: 600; }
+header .project { font-size: 14px; }
+nav.tabs button { font-size: 14px; }
+/* Soft navigation bands distinguish controls from the white plot workspace. */
+header:has(> .title) {
+  background: #eaf2fb;
+  border-bottom-color: #c4d6ea;
+  color: #213e5e;
+}
+header:has(> .title) .muted { color: #506781; }
+nav.tabs {
+  background: #edf3f9;
+  border-bottom-color: #c4d6ea;
+}
+nav.tabs button.tab { color: #435b73; }
+nav.tabs button.tab:hover { background: #dde9f6; color: #163e68; }
+nav.tabs button.tab.on {
+  background: #d2e4f7;
+  color: #164d82;
+  border-bottom-color: #2872b9;
+  font-weight: 600;
+}
+nav.tabs button.tab:focus-visible { outline: 2px solid #2872b9; outline-offset: -3px; }
+pre, code, kbd, .cm-editor, .cm-editor .cm-content {
+  font-family: Consolas, "SFMono-Regular", Menlo, monospace;
+}
+.desktop-pattern-section { position: relative; }
+.desktop-plot-controls {
+  position: absolute;
+  right: 28px;
+  z-index: 5;
+  width: min(450px, calc(100% - 8px));
+  max-height: 48%;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 4px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.desktop-plot-controls-header { display: flex; align-items: flex-start; justify-content: flex-end; gap: 8px; }
+.desktop-plot-controls-header > button { min-width: 116px; }
+.desktop-plot-controls { pointer-events: none; }
+.desktop-plot-controls-header, .desktop-plot-controls-body { pointer-events: auto; }
+.desktop-plot-controls-body { display: flex; flex-direction: column; gap: 8px; }
+.desktop-plot-controls-body[hidden] { display: none; }
+.desktop-plot-controls-collapsed { max-height: none; }
+.desktop-plot-controls-collapsed .desktop-plot-controls-header { align-self: flex-end; }
+.desktop-plot-strip { display: flex; flex: 0 0 auto; align-items: center; gap: 16px; overflow-x: auto; white-space: nowrap; padding: 1px 0; }
+.desktop-pattern-section .desktop-plot-readout { display: flex; flex-wrap: nowrap; flex: 0 0 auto; align-items: center; gap: 12px; white-space: nowrap; margin: 0; padding: 0; }
+.desktop-plot-readout > span { flex-shrink: 0; }
+.desktop-phase-percentage { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.desktop-plot-controls .knobs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; border-top: 0; }
+.desktop-plot-controls .knobs .hint { flex-basis: 100%; margin: 0; font-size: 13px; }
+.desktop-plot-controls-header .protocol { display: grid; flex: 0 0 auto; grid-template-columns: max-content max-content auto; grid-template-rows: 22px 10px; align-items: center; margin: 0; padding: 0; border-top: 0; gap: 0 6px; }
+.desktop-plot-controls-header .protocol > .desktop-fit-range-button { grid-column: 1; grid-row: 1; }
+.desktop-plot-controls-header .protocol > .arm { grid-column: 2; grid-row: 1; }
+.desktop-plot-controls-header .protocol > .regions { grid-column: 3; grid-row: 1 / 3; }
+.desktop-plot-controls-header .protocol > .count { grid-column: 1 / 3; grid-row: 2; margin: 0; font-size: 10px; line-height: 10px; }
+.desktop-plot-controls-header .protocol > button,
+.desktop-plot-controls-header .protocol > .arm button { min-height: 0; padding-top: 0; padding-bottom: 0; line-height: 20px; }
+.desktop-plot-controls-header .protocol input { width: 66px; }
+.desktop-fit-range-editor { position: fixed; z-index: 100; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; width: 360px; max-width: calc(100vw - 16px); padding: 12px; border: 0; border-radius: 0; background: transparent; box-shadow: none; white-space: normal; }
+.desktop-fit-range-editor { box-sizing: border-box; overflow: auto; }
+.desktop-fit-range-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex-basis: 100%; }
+.desktop-fit-range-editor[hidden] { display: none; }
+.desktop-fit-range-editor label { display: flex; align-items: center; gap: 6px; }
+.desktop-fit-range-error { flex-basis: 100%; color: #b42318; font-size: 14px; }
+.desktop-fit-range-error:empty { display: none; }
+.desktop-plot-controls .curves { flex-wrap: wrap; }
+.desktop-plot-controls-header { cursor: move; touch-action: none; user-select: none; }
+header:has(.controls):has(.title) .controls { flex-wrap: wrap; gap: 6px; }
+header:has(.controls):has(.title) .controls button { font-size: 15px; min-height: 28px; padding: 3px 9px; }
+header:has(.controls):has(.title) .project { min-width: 0; flex: 1; }
+.desktop-cycle-panel { flex: 0 0 200px; min-height: 0; overflow: hidden; display: flex; flex-direction: column; border: 1px solid #dce1e6; border-radius: 6px; margin: 4px 0 8px; background: white; }
+.desktop-cycle-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid #dce1e6; }
+.desktop-cycle-toolbar label { display: inline-flex; align-items: center; gap: 3px; }
+.desktop-cycle-toolbar select { max-width: 180px; }
+.desktop-cycle-panel, .desktop-cycle-panel :is(strong, button, select, label, th, td, summary) { font-size: 12px; font-weight: 400; }
+.desktop-cycle-status { font-size: 12px; color: #606770; }
+.desktop-parameter-scroll { min-height: 0; overflow: auto; flex: 1; display: grid; grid-template-columns: repeat(var(--parameter-columns, 1), minmax(0, 1fr)); column-gap: 24px; align-items: start; }
+.desktop-parameter-scroll table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.desktop-parameter-scroll th { position: sticky; top: 0; background: #fff; text-align: right; border-bottom: 1px solid #dce1e6; }
+.desktop-parameter-scroll td, .desktop-parameter-scroll th { padding: 1px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.desktop-parameter-scroll th:first-child { width: 40%; }
+.desktop-parameter-scroll th:nth-child(2),
+.desktop-parameter-scroll th:nth-child(3),
+.desktop-parameter-scroll th:last-child { width: 20%; }
+.desktop-parameter-scroll td { text-align: right; border-bottom: 1px solid #f0f2f4; }
+.desktop-parameter-scroll :is(td,th):first-child { text-align: left; white-space: normal; overflow-wrap: anywhere; overflow: visible; text-overflow: clip; }
+.desktop-parameter-changed td { color: #005a9e; font-weight: 400; }
+
+/* The native system preference resolves data-theme and follows OS changes. */
+header .segmented.theme { display: none !important; }
+:root[data-theme="dark"] header:has(> .title),
+:root[data-theme="dark"] nav.tabs { background: #202f42; border-color: #405773; color: #e0ecfa; }
+:root[data-theme="dark"] header:has(> .title) .muted,
+:root[data-theme="dark"] nav.tabs button.tab { color: #bccde0; }
+:root[data-theme="dark"] nav.tabs button.tab:hover { background: #2b415a; color: #fff; }
+:root[data-theme="dark"] nav.tabs button.tab.on { background: #324f70; color: #fff; border-bottom-color: #81b9f3; }
+:root[data-theme="dark"] .desktop-cycle-panel,
+:root[data-theme="dark"] .desktop-parameter-scroll th { background: var(--panel); border-color: var(--line); }
+:root[data-theme="dark"] .desktop-cycle-toolbar,
+:root[data-theme="dark"] .desktop-parameter-scroll :is(th,td) { border-color: var(--line); }
+:root[data-theme="dark"] .desktop-cycle-status { color: var(--muted); }
+:root[data-theme="dark"] .desktop-parameter-changed td { color: #8ac4ff; }
+
+.desktop-background-group summary { cursor: pointer; text-align: left; padding: 3px 0; color: var(--fg); font-weight: 400; }
+.desktop-background-group table { margin-top: 4px; }
+.desktop-background-group th { position: static; }
+
+/* Keep a phase's label and its Bragg tick row in the same ink. */
+.desktop-phase-label { color: var(--desktop-phase-color) !important; }
+button.desktop-phase-label { border-color: var(--desktop-phase-color) !important; }
+button.desktop-phase-label.on,
+button.desktop-phase-label[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--desktop-phase-color) 14%, var(--panel, white)) !important;
+  box-shadow: inset 0 -2px var(--desktop-phase-color);
+}
+button.desktop-phase-label:not(.on):not([aria-pressed="true"]) {
+  background: var(--panel, white) !important;
+}

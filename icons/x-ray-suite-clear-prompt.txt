@@ -1,0 +1,3 @@
+Built-in image_gen edit; source: x-ray-suite.png; transparent background.
+
+Edit the supplied X-ray Suite app icon for much better small-size readability. Preserve the existing identity: blue rounded-square tile, database cylinder left, blue and white atom lattice right, white PXRD peak curve at bottom. Remove ALL outside white padding and outside drop shadow. Transparent outside rounded corners. Tile must fill 98% of square canvas. Make interior symbols bolder with clean high contrast edges, slightly simplify glossy reflections and glow that blur at 16-32px. Keep original arrangement, blue palette and recognizable design, no text, no new objects. Output a single square production app icon.

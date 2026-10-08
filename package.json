@@ -1,0 +1,101 @@
+{
+  "name": "cif-crystal-data",
+  "version": "1.1.0",
+  "description": "X-ray Suite: crystallographic database and powder X-ray diffraction analysis",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "main": "dist-electron/main/index.js",
+  "type": "module",
+  "scripts": {
+    "start": "electron-vite dev --watch",
+    "dev": "electron-vite dev --watch",
+    "build": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && electron-vite build",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "test": "vitest run",
+    "test:ui": "node scripts/run-quick-search-ui-tests.mjs",
+    "test:viewer": "npm run build && node scripts/run-jsmol-viewer-test.mjs",
+    "test:worker": "npm run build && electron scripts/import-worker-smoke-electron.cjs",
+    "test:all": "npm test && npm run test:ui && npm run test:worker",
+    "benchmark:database": "electron scripts/database-scale-benchmark.cjs",
+    "package": "node scripts/check-refinement-runtime.mjs && npm run build && electron-builder",
+    "package:mac": "node scripts/package-mac.mjs",
+    "setup:refinement:mac": "node scripts/setup-refinement-mac.mjs",
+    "setup:refinement": "pwsh -NoProfile -File scripts/setup-refinement.ps1",
+    "test:refinement": "node scripts/check-refinement-runtime.mjs && node scripts/test-refinement.mjs",
+    "test:refinement:ui": "npm run build && electron scripts/refinement-smoke-electron.cjs",
+    "test:plot-export": "npm run build && electron scripts/plot-export-smoke.cjs"
+  },
+  "dependencies": {
+    "@tanstack/react-table": "^8.20.5",
+    "better-sqlite3": "13.0.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.11",
+    "@types/react": "^18.3.5",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "autoprefixer": "^10.4.20",
+    "electron": "^44.1.0",
+    "electron-builder": "^26.15.3",
+    "electron-vite": "^5.0.0",
+    "postcss": "^8.4.45",
+    "tailwindcss": "^3.4.10",
+    "typescript": "^5.5.4",
+    "vite": "^7.3.6",
+    "vitest": "^4.1.10"
+  },
+  "build": {
+    "appId": "com.cif.crystaldata",
+    "productName": "X-ray Suite",
+    "npmRebuild": false,
+    "extraResources": [
+      {
+        "from": "docs/X-ray Suite User Manual.pdf",
+        "to": "docs/X-ray Suite User Manual.pdf"
+      },
+      {
+        "from": "engine",
+        "to": "engine",
+        "filter": [
+          "refinement.py",
+          "gui_bridge.py",
+          "gui_live.py",
+          "gui_plot.js",
+          "gui_desktop.css",
+          "gui_cycles.js",
+          "convert_pxrd.py",
+          "vendor/xrd_parsers.py",
+          "requirements.txt"
+        ]
+      },
+      {
+        "from": ".tools/rietx-runtime",
+        "to": "rietx-runtime",
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/*.pyc"
+        ]
+      }
+    ],
+    "files": [
+      "dist-electron/**/*",
+      "dist/**/*",
+      "third_party/**/*"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "directories": {
+      "output": "release"
+    }
+  }
+}

@@ -1,0 +1,112 @@
+const { app, BrowserWindow } = require('electron');
+const assert = require('node:assert/strict');
+app.commandLine.appendSwitch('disable-gpu');
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+app.whenReady().then(async () => {
+  const win = new BrowserWindow({ show: false, width: 1500, height: 950, webPreferences: { contextIsolation: false } });
+  const js = code => win.webContents.executeJavaScript(code);
+  const wait = async code => { for (let i = 0; i < 200; i++) { if (await js(code)) return; await pause(50); } throw Error(code); };
+  await win.loadURL(process.env.CIF_UI_TEST_URL);
+  await js(`document.querySelector('[role="dialog"]').parentElement.style.display='none';void 0`);
+  await wait(`!!document.querySelector('[data-role="pxrd-profile"]')`);
+  await js(`window.cifApi.importExperimental=async()=>({id:'test',fileName:'experimental.xy',points:[{twoTheta:5,intensity:0},{twoTheta:30,intensity:100},{twoTheta:80,intensity:0}]});Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Import Exp.').click();void 0`);
+  await wait(`!!document.querySelector('[data-role="pxrd-experimental-profile"]')`);
+  assert.equal(await js(`document.querySelector('[data-testid="pxrd-toolbar"]').contains(document.querySelector('[aria-label="Simulated patterns"]'))`), true);
+  const svg = `[data-testid="pxrd-chart"] svg`;
+  assert.equal(await js(`document.querySelector('${svg}').dataset.yMax`), '110');
+  await js(`window.cifApi.openPlotExport=async snapshot=>{window.exportSnapshot=snapshot};Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Export Plot').click();void 0`);
+  await pause(100);
+  assert.deepEqual(await js('window.exportSnapshot.view.y'),[0,110]);
+  assert.ok(await js(`document.querySelector('${svg}').textContent.includes('Normalized Intensity')`));
+  const curves = () => js(`Array.from(document.querySelectorAll('[data-role="pxrd-profile"],[data-role="pxrd-experimental-profile"]')).map(p=>p.getAttribute('d'))`);
+  const original = await curves();
+  const offset = original;
+  const xs = path => [...path.matchAll(/[ML]([\d.-]+),/g)].map(m => m[1]);
+  const bounds = await js(`(()=>{const r=document.querySelector('${svg}').getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};})()`);
+  const drag = async (x0, y0, x1, y1, shift = false) => {
+    win.webContents.sendInputEvent({ type:'mouseDown', x:x0, y:y0, button:'left', clickCount:1, modifiers: shift ? ['shift'] : [] });
+    win.webContents.sendInputEvent({ type:'mouseMove', x:x1, y:y1, modifiers: shift ? ['leftButtonDown', 'shift'] : ['leftButtonDown'] });
+    await pause(80);
+    win.webContents.sendInputEvent({ type:'mouseUp', x:x1, y:y1, button:'left', clickCount:1, modifiers: shift ? ['shift'] : [] });
+    await pause(150);
+  };
+  await drag(Math.round(bounds.x+100),Math.round(bounds.y+40),Math.round(bounds.x+bounds.width-100),Math.round(bounds.y+bounds.height-80));
+  const zoomed = await curves();
+  assert.notEqual(zoomed[0], offset[0]); assert.notEqual(zoomed[1], offset[1]);
+  assert.ok(Number(await js(`document.querySelector('${svg}').dataset.yMax`)) < 110);
+  const reset = () => js(`document.querySelector('${svg}').dispatchEvent(new MouseEvent('dblclick',{bubbles:true,button:0}));void 0`);
+  await reset(); await pause(100); assert.deepEqual(await curves(), original);
+  const wheel = delta => js(`document.querySelector('${svg}').dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,clientX:${bounds.x + bounds.width / 2},clientY:${bounds.y + bounds.height / 2},deltaY:${delta}}));void 0`);
+  await wheel(-200); await pause(100);
+  const wheelCurves = await curves();
+  assert.notEqual(wheelCurves[0], original[0]); assert.notEqual(wheelCurves[1], original[1]);
+  await wheel(200); await pause(100);
+  assert.deepEqual(await curves(), original);
+  const peak = await js(`(()=>{const e=Array.from(document.querySelectorAll('[data-role="pxrd-peak-hit-target"]')).find(p=>Number(p.getAttribute('y2'))-Number(p.getAttribute('y1'))>40);return {x:Number(e.getAttribute('x1')),y:(Number(e.getAttribute('y1'))+Number(e.getAttribute('y2')))/2};})()`);
+  await drag(Math.round(bounds.x+peak.x),Math.round(bounds.y+peak.y),Math.round(bounds.x+peak.x+20),Math.round(bounds.y+peak.y-30));
+  const moved = await curves();
+  assert.deepEqual(xs(moved[0]), xs(original[0])); assert.notEqual(moved[0], original[0]); assert.equal(moved[1], original[1]);
+  assert.equal(await js(`!!document.querySelector('[aria-label="Plot interaction"],[aria-label="Selected pattern vertical offset"]')`), false);
+  assert.equal(await js(`document.querySelectorAll('${svg} line[stroke="#e7ebef"],${svg} line[stroke="#f0f2f4"]').length`),0);
+  await js(`window.refineCalls=[];window.cifApi.openRefinementWindow=async(...args)=>{window.refineCalls.push(args)};void 0`);
+  for (const [index, method] of ['lebail','pawley','rietveld'].entries()) {
+    await js(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent.includes('Refine')).click();void 0`);
+    await wait(`document.querySelectorAll('[role="menuitem"]').length===3`);
+    await js(`document.querySelectorAll('[role="menuitem"]')[${index}].click();void 0`);
+    await pause(50);
+    assert.equal(await js(`window.refineCalls[${index}][1]`),method);
+    assert.equal(await js(`window.refineCalls[${index}][2]`),'test');
+    assert.equal(await js(`!!document.querySelector('[role="menu"]')`),false);
+  }
+  console.log('PASS: Refine dropdown opens all three methods with experimental data.');
+  const beforeWavelength = await curves();
+  await js(`document.querySelector('[aria-label="PXRD wavelength"]').click();void 0`);
+  await wait(`!!document.querySelector('[role="menuitemradio"]')`);
+  await js(`document.querySelector('[role="menuitemradio"][aria-checked="false"]').click();void 0`);
+  await pause(200);
+  const afterWavelength = await curves();
+  assert.notEqual(afterWavelength[0],beforeWavelength[0]);
+  assert.equal(afterWavelength[1],beforeWavelength[1]);
+  assert.equal(await js(`!!document.querySelector('[aria-label="Wavelength options"]')`),false);
+  console.log('PASS: compact wavelength dropdown applies selection to simulation.');
+  await js(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='fwhm').click();void 0`);
+  await wait(`!!document.querySelector('[data-testid="pxrd-fwhm-input"]')`);
+  assert.equal(await js(`document.querySelector('[data-testid="pxrd-fwhm-input"]').value`),'0.01');
+  const enterFwhm = value => js(`(()=>{const e=document.querySelector('[data-testid="pxrd-fwhm-input"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'${value}');e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+  for (const invalid of [0.001,1.1]) {
+    await enterFwhm(invalid); await pause(50);
+    assert.equal(await js(`document.querySelector('[data-testid="pxrd-fwhm-input"]').checkValidity()`),false);
+  }
+  await enterFwhm(1); await pause(50);
+  await js(`document.querySelector('[aria-label="Set fwhm"]').requestSubmit();void 0`);
+  await pause(150);
+  assert.equal(await js(`!!document.querySelector('[aria-label="Set fwhm"]')`),false);
+  assert.notEqual((await curves())[0],afterWavelength[0]);
+  console.log('PASS: fwhm defaults to 0.01, rejects values outside 0.01–1, and applies valid input.');
+  console.log('PASS: shared rectangle/wheel zoom, double-click reset, direct left-drag curve movement with fixed peak angles, no grid lines.');
+  await js(`window.extraImportCount=0;window.cifApi.importExperimental=async()=>{const n=++window.extraImportCount;return {id:'extra-'+n,fileName:'extra-'+n+'.xy',points:[{twoTheta:5,intensity:2},{twoTheta:30,intensity:100},{twoTheta:80,intensity:1}]}};void 0`);
+  for(let i=0;i<4;i++) {
+    await js(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Import Exp.').click();void 0`);
+    await wait(`document.querySelectorAll('[data-role="pxrd-experimental-profile"]').length===${i+2}`);
+  }
+  await js(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Import Exp.').click();void 0`);await pause(50);
+  assert.equal(await js('window.extraImportCount'),4,'sixth import is blocked');
+  await js(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Export Plot').click();void 0`);await pause(50);
+  assert.equal(await js(`window.exportSnapshot.design.simulatedCurves.filter(c=>c.key==='observed'||c.key.startsWith('exp')).length`),5);
+  for(const [index,method] of ['lebail','pawley','rietveld'].entries()) {
+    const count=await js('window.refineCalls.length');
+    await js(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent.includes('Refine ▾')).click();void 0`);await pause(50);
+    await js(`document.querySelectorAll('[role="menuitem"]')[${index}].click();void 0`);
+    await wait(`!!document.querySelector('dialog[open][aria-label="Select experimental pattern"]')`);
+    assert.equal(await js('window.refineCalls.length'),count,'must select one before launch');
+    await js(`document.querySelector('input[value="extra-3"]').click();void 0`);await pause(50);
+    await js(`document.querySelector('dialog[open] form').requestSubmit();void 0`);await pause(50);
+    assert.deepEqual(await js(`window.refineCalls.at(-1).slice(1,3)`),[method,'extra-3']);
+  }
+  await js(`document.querySelector('[aria-label="Remove experimental extra-2.xy"]').click();void 0`);await pause(50);
+  assert.equal(await js(`document.querySelectorAll('[data-role="pxrd-experimental-profile"]').length`),4);
+  await js(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Import Exp.').click();void 0`);
+  await wait(`document.querySelectorAll('[data-role="pxrd-experimental-profile"]').length===5`);
+  console.log('PASS: five experimental imports, cap, removal/reimport, export-all, and single experimental selection for all refinement methods.');
+  win.destroy(); app.exit(0);
+}).catch(error => { console.error(error); app.exit(1); });
