@@ -70,13 +70,13 @@ try {
   console.log('Checking empty isolated database');
   assert.equal(await run.ui('window.cifApi.getEntryCount()'),0);
   assert.ok(await run.ui('!!document.querySelector("#quick-search-space-group-number")'), 'Quick search opens on startup');
-  await run.ui('document.querySelector("button[aria-label=Close]").click()');
+  await run.ui('document.querySelector("button[aria-label=Close]")?.click()');
   await run.main("__smoke.electron.shell.openPath=async path=>{__smoke.manualPath=path;return '';};true");
   await run.ui('window.cifApi.openManual()');
   const manualPath = await run.main('__smoke.manualPath');
   const resourcesPath = await run.main('process.resourcesPath');
-  assert.equal(manualPath, join(resourcesPath, 'docs', 'CIF Crystal Data User Manual.pdf'));
-  assert.deepEqual(await readFile(manualPath), await readFile(resolve('docs/CIF Crystal Data User Manual.pdf')));
+  assert.equal(manualPath, join(resourcesPath, 'docs', 'X-ray Suite User Manual.pdf'));
+  assert.deepEqual(await readFile(manualPath), await readFile(resolve('docs/X-ray Suite User Manual.pdf')));
   console.log('Packaged startup search and bundled PDF opening passed');
   if (process.argv.includes('--plot-export')) {
     const style=(color,mode='line')=>({color,mode,width:1.5,size:2.7,legend:true,visible:true});
@@ -109,7 +109,7 @@ try {
   assert.equal(exported.exported,true);
   assert.equal(await readFile(join(profile,'exported.cif'),'utf8'),source.text);
   // Use real UI search to exercise connected detail, viewer and diffraction panels.
-  await run.ui("(() => { [...document.querySelectorAll('button')].find(b=>b.textContent.includes('Quick search')).click(); })()");
+  await run.ui("(() => { if(!document.querySelector('#quick-search-space-group-number')) [...document.querySelectorAll('button')].find(b=>b.textContent.includes('Quick search')).click(); })()");
   await pause(200);
   await run.ui(`(() => {const e=document.querySelector('#quick-search-space-group-number');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(String(entry.sg_number))});e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
   await pause(300);
