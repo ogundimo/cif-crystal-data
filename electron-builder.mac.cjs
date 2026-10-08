@@ -2,6 +2,7 @@ const { build } = require('./package.json');
 
 module.exports = {
   ...build,
+  npmRebuild: true,
   // Each architecture must be built natively with its matching Python runtime.
   mac: {
     icon: 'build/icon.icns',
@@ -21,3 +22,4 @@ module.exports = {
     ]
   }
 };
+
