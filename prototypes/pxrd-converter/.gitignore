@@ -1,0 +1,4 @@
+runtime/
+preview.png
+fixtures/smoke-output.xy
+__pycache__/

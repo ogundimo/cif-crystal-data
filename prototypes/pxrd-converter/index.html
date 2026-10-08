@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PXRD converter · Test prototype</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f9;color:#182b40;font:15px system-ui,sans-serif}main{max-width:1100px;margin:40px auto;padding:28px;background:white;border:1px solid #dbe3eb;border-radius:12px}h1{margin:8px 0;font-size:28px}.tag{color:#426b8d;font-size:12px;letter-spacing:1px}p{color:#526579;line-height:1.6}.bar{display:flex;flex-wrap:wrap;gap:16px;align-items:center;padding:18px 0}button,select,input{font:inherit}button,select{padding:9px 13px;border:1px solid #c1cfdd;border-radius:6px}button{background:#17629b;color:white;cursor:pointer}button:disabled{opacity:.45;cursor:default}#message{white-space:pre-wrap;color:#a33c16}#summary{padding:10px 0}svg{width:100%;height:330px;background:#fafcff;border:1px solid #e1e8f0}pre{max-height:150px;overflow:auto;background:#f6f8fb;padding:16px;font-size:12px}label{display:flex;gap:8px;align-items:center}footer{margin-top:24px;color:#65758a;font-size:12px}
+</style></head><body><main>
+<div class="tag">EXPERIMENTAL DATA · STANDALONE TEST</div><h1>PXRD → two-column .xy</h1>
+<p id="intro">Open an XRDML file, inspect a scan, and download its 2θ / intensity data. Your file stays on this computer.</p>
+<div class="bar"><span id="desktop" hidden><select id="format" aria-label="Input format"><option value="">Auto-detect format</option></select> <button id="open">Open experimental file</button></span><input id="file" type="file" accept=".xrdml" aria-label="Open XRDML file"><label>Scan <select id="scan" disabled></select></label><button id="download" disabled>Download .xy</button></div>
+<div id="mapping" hidden><div class="bar"><label>X <select id="x"></select></label><label>Intensity <select id="y"></select></label><label><input id="degrees" type="checkbox">X is 2θ in degrees</label></div><p>Other experimental methods may use energy, channels, time, or distance. Those axes need a suitable calibration before importing as PXRD.</p></div>
+<div id="message" role="alert"></div><div id="summary" role="status">Choose a file to begin.</div>
+<svg id="plot" viewBox="0 0 1000 330" role="img" aria-label="Experimental scan preview"></svg>
+<details><summary>Two-column output preview</summary><pre id="output"></pre></details>
+<footer>Intensities retain their original units and values. No smoothing, normalization, background subtraction, or count-time correction. Multiple scans are exported separately. This prototype is not yet connected to the main application.</footer>
+</main><script src="converter.js"></script><script>
+const $ = id => document.getElementById(id);
+let scans = [], filename = '', revision = 0, selectedScan = null;
+function clear() { scans=[]; selectedScan=null; $('mapping').hidden=true; $('scan').replaceChildren(); $('scan').disabled=true; $('download').disabled=true; $('plot').replaceChildren(); $('output').textContent=''; $('message').textContent=''; $('summary').textContent=''; }
+function render() {
+  let scan=scans[Number($('scan').value)];
+  selectedScan=null;
+  if(scan?.columns){try{scan=PxrdConverter.selectColumns(scan,Number($('x').value),Number($('y').value));}catch(error){scan={error:error.message};}}
+  $('download').disabled=!scan?.points; $('plot').replaceChildren(); $('output').textContent='';
+  if (!scan?.points) { $('message').textContent=scan?.error || 'No valid scan.'; $('summary').textContent=''; return; }
+  selectedScan=scan;
+  if(scans[Number($('scan').value)]?.columns && !$('degrees').checked)$('download').disabled=true;
+  const p=scan.points, lo=p[0].twoTheta, hi=p.at(-1).twoTheta;
+  let ymin=0,ymax=0; for(const point of p){ymin=Math.min(ymin,point.intensity);ymax=Math.max(ymax,point.intensity);} if(ymax===ymin)ymax=ymin+1;
+  const x=v=>65+(v-lo)/(hi-lo)*910, y=v=>280-(v-ymin)/(ymax-ymin)*255;
+  const svg=$('plot');
+  function node(tag,attrs,text){const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(text!==undefined)n.textContent=text;svg.append(n);return n;}
+  for(let i=0;i<=5;i++){const xx=lo+(hi-lo)*i/5, yy=ymin+(ymax-ymin)*i/5;node('line',{x1:65,x2:975,y1:y(yy),y2:y(yy),stroke:'#e2e8f0'});node('text',{x:55,y:y(yy)+4,'text-anchor':'end','font-size':11},Number(yy.toPrecision(4)));node('text',{x:x(xx),y:302,'text-anchor':'middle','font-size':11},Number(xx.toFixed(3)));}
+  node('path',{d:p.map((v,i)=>(i?'L':'M')+x(v.twoTheta).toFixed(2)+','+y(v.intensity).toFixed(2)).join(' '),stroke:'#17629b',fill:'none','stroke-width':1});
+  node('text',{x:500,y:324,'text-anchor':'middle','font-size':13},'2θ (degrees)');
+  $('summary').textContent=`${filename} · Scan ${scan.index} · ${p.length.toLocaleString()} points · ${lo}–${hi}° · Intensity: ${scan.unit}`;
+  $('message').textContent=scan.warnings.join('\n'); $('output').textContent=PxrdConverter.toXY({...scan,points:p.slice(0,12)})+(p.length>12?'…':'');
+}
+$('file').onchange=async()=>{const ticket=++revision;clear();const file=$('file').files[0];if(!file)return;filename=file.name;try{if(file.size>10000000)throw new Error('Choose a file smaller than 10 MB.');const text=await file.text();if(ticket!==revision)return;scans=PxrdConverter.parseXrdml(text);for(const [i,scan] of scans.entries()){const option=document.createElement('option');option.value=i;option.textContent=`${scan.index}${scan.error?' — unsupported':' · '+scan.points.length+' points'}`;$('scan').append(option);}$('scan').disabled=false;$('scan').value=Math.max(0,scans.findIndex(s=>s.points));render();}catch(error){if(ticket===revision){clear();$('message').textContent=error.message;}}};
+function configure(){const block=scans[Number($('scan').value)];$('mapping').hidden=!block?.columns;if(block?.columns){for(const id of ['x','y']){$(id).replaceChildren();block.columns.forEach((column,i)=>{const option=document.createElement('option');option.value=i;option.textContent=`${i+1}: ${column.name}`;$(id).append(option);});}$('x').value=Math.max(0,block.columns.findIndex(c=>/^2theta$/i.test(c.name)));$('y').value=block.columns.length>1?($('x').value==='0'?1:0):0;$('degrees').checked=/^2theta$/i.test(block.columns[Number($('x').value)].name);}render();}
+$('scan').onchange=configure;
+for(const id of ['x','y','degrees'])$(id).onchange=()=>{if(id==='x')$('degrees').checked=false;render();};
+if(window.converterApi){$('desktop').hidden=false;$('file').hidden=true;$('intro').textContent='Read all formats available in the bundled xylib engine, select a scan and two columns, then download .xy. Files stay on this computer.';window.converterApi.formats().then(info=>{for(const format of info.formats){const option=document.createElement('option');option.value=format.name;option.textContent=format.description;$('format').append(option);}$('summary').textContent=`xylib ${info.version} · ${info.formats.length} format readers ready.`;}).catch(error=>$('message').textContent=error.message);}
+$('open').onclick=async()=>{$('open').disabled=true;try{const result=await window.converterApi.open($('format').value);if(!result)return;clear();filename=result.filename;scans=result.scans;scans.forEach((scan,i)=>{const option=document.createElement('option');option.value=i;option.textContent=`${scan.index}: ${scan.name || 'Scan'} (${'columns' in scan?scan.columns.length:2} columns)`;$('scan').append(option);});$('scan').disabled=false;configure();}catch(error){clear();$('message').textContent=error.message;}finally{$('open').disabled=false;}};
+$('download').onclick=()=>{const scan=selectedScan;if(!scan?.points||$('download').disabled)return;const url=URL.createObjectURL(new Blob([PxrdConverter.toXY(scan)],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download=filename.replace(/\.[^.]+$/,'')+(scans.length>1?'-scan-'+scan.index:'')+'.xy';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+</script></body></html>
