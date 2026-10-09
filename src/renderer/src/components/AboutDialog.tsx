@@ -30,7 +30,7 @@ export default function AboutDialog({ open, onClose }: { open: boolean; onClose:
         </header>
         <div className="min-h-0 space-y-3 overflow-y-auto p-4 text-xs leading-5 text-[#33475b]">
           <img src="./app-icon.png" alt="X-ray Suite logo" className="mx-auto h-32 w-32 object-contain" />
-          <p><strong>X-ray Suite 1.1.0</strong> is a local desktop application for indexing, searching, inspecting, and exporting crystallographic information files.</p>
+          <p><strong>X-ray Suite v4.0.0</strong> is a local desktop application for indexing, searching, inspecting, and exporting crystallographic information files.</p>
           <p>It provides searchable structure metadata, atomic-site tables, an interactive JSmol crystal viewer, and simulated powder X-ray diffraction patterns with configurable wavelength and peak broadening.</p>
           <section aria-labelledby="contributors-title">
             <h2 id="contributors-title" className="font-semibold">Contributors</h2>
@@ -48,3 +48,4 @@ export default function AboutDialog({ open, onClose }: { open: boolean; onClose:
     </div>
   );
 }
+
