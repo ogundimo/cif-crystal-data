@@ -63,6 +63,20 @@ export default function JSmolViewer({ entry, atomSites }: Props) {
   const [controlsOpen, setControlsOpen] = useState(false);
   const [supercellSize, setSupercellSize] = useState<CrystalSupercellSize>(1);
   const [polyhedraMode, setPolyhedraMode] = useState(false);
+  useEffect(() => {
+    if (!controlsOpen) return;
+    const panel = viewportRef.current?.parentElement;
+    if (!panel) return;
+    // JSmol handles mouse events directly, before React's bubbling handlers.
+    const blockRightClick = (event: MouseEvent) => {
+      if (event.type !== 'contextmenu' && event.button !== 2) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    const events = ['contextmenu', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'auxclick'] as const;
+    events.forEach(type => panel.addEventListener(type, blockRightClick, true));
+    return () => events.forEach(type => panel.removeEventListener(type, blockRightClick, true));
+  }, [controlsOpen]);
   const [view, setView] = useState<ViewState>(initialState);
   const [viewerSize, setViewerSize] = useState({ width: 0, height: 0 });
   const [legendSizes, setLegendSizes] = useState({

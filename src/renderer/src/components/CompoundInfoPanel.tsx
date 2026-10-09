@@ -1,6 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { AtomSiteRow, EntryRow, PublAuthorRow } from '../../../shared/types';
-import { usePanelSize, usePanePercentage } from '../layoutPreferences';
 import JSmolViewer from './JSmolViewer';
 import PublicationReference from './PublicationReference';
 
@@ -8,14 +7,13 @@ interface Props {
   entry: EntryRow;
 }
 
-const DIVIDER_SIZE = 6;
-const MIN_COLUMN_WIDTH = 220;
-
 export default function CompoundInfoPanel({ entry }: Props) {
-  const panelRef = useRef<HTMLDivElement>(null);
-  const columnDragStart = useRef<{ x: number; width: number } | null>(null);
-  const [infoWidth, setInfoWidth] = usePanelSize('information-width-v3', panelRef, MIN_COLUMN_WIDTH, 16 + DIVIDER_SIZE + MIN_COLUMN_WIDTH, 'width');
-  const infoPercentage = usePanePercentage(panelRef, '#information-pane', 'width');
+  const [activeTab, setActiveTab] = useState<'data' | 'structure'>('data');
+  const [structureOpened, setStructureOpened] = useState(false);
+  function selectTab(tab: 'data' | 'structure') {
+    setActiveTab(tab);
+    if(tab === 'structure') setStructureOpened(true);
+  }
   const [atomSites, setAtomSites] = useState<AtomSiteRow[]>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [authors, setAuthors] = useState<PublAuthorRow[]>([]);
@@ -80,30 +78,29 @@ export default function CompoundInfoPanel({ entry }: Props) {
     { label: 'γ [°]', value: displayNumber(entry.cell_angle_gamma) }
   ];
 
-  function resizeColumns(event: React.PointerEvent<HTMLDivElement>): void {
-    if (!columnDragStart.current || !panelRef.current) return;
-    const contentWidth = panelRef.current.clientWidth - 16;
-    const maximum = Math.max(MIN_COLUMN_WIDTH, contentWidth - DIVIDER_SIZE - MIN_COLUMN_WIDTH);
-    const nextWidth = columnDragStart.current.width + event.clientX - columnDragStart.current.x;
-    setInfoWidth(Math.min(maximum, Math.max(MIN_COLUMN_WIDTH, nextWidth)));
-  }
-
-  function finishColumnResize(event: React.PointerEvent<HTMLDivElement>): void {
-    columnDragStart.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-  }
-
   return (
-    <div id="compound-pane" ref={panelRef} className="flex h-full min-h-0 min-w-0 px-2">
+    <div id="compound-pane" className="flex h-full min-h-0 min-w-0 flex-col px-2">
+      <div role="tablist" aria-label="CIF details and crystal structure" className="flex shrink-0 border-b border-stroke bg-[#edf3f8]"
+        onKeyDown={event => {
+          if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+          event.preventDefault();
+          const next=event.key==='Home'?'data':event.key==='End'?'structure':activeTab==='data'?'structure':'data';
+          selectTab(next);
+          event.currentTarget.querySelector<HTMLButtonElement>(`#compound-tab-${next}`)?.focus();
+        }}>
+        {(['data','structure'] as const).map(tab => <button key={tab} id={`compound-tab-${tab}`} type="button" role="tab"
+          aria-selected={activeTab===tab} aria-controls={tab==='data'?'information-pane':'structure-pane'} tabIndex={activeTab===tab?0:-1}
+          onClick={()=>selectTab(tab)} className={`px-5 py-1.5 text-sm border-b-2 ${activeTab===tab?'border-[#0067c0] bg-[#dcecf9] text-[#00549d]':'border-transparent hover:bg-[#e2eaf2]'}`}>
+          {tab==='data'?'Data':'Structure'}
+        </button>)}
+      </div>
       <section
         id="information-pane"
-        aria-label="Compound information"
+        role="tabpanel" aria-labelledby="compound-tab-data" hidden={activeTab!=='data'}
         data-testid="compound-info-panel"
-        className="min-w-0 flex-1 overflow-x-auto overflow-y-scroll border border-stroke bg-[#f1f3f5]"
-        style={infoWidth === null ? { flex: "35 1 0" } : { flex: `0 0 ${infoWidth}px` }}
-      >        <table data-testid="compound-sample-metadata" className="w-full border-collapse border-b-2 border-[#b9c7d5] bg-white text-xs">
+        className="min-h-0 min-w-0 flex-1 overflow-auto border border-stroke bg-[#f1f3f5]"
+      >
+        <table data-testid="compound-sample-metadata" className="w-full border-collapse border-b-2 border-[#b9c7d5] bg-white text-xs">
           <caption className="info-section-label">Sample details</caption>
           <tbody>
             {metadata.map((field) => (
@@ -232,45 +229,10 @@ export default function CompoundInfoPanel({ entry }: Props) {
           </tbody>
         </table>
       </section>
-      <div
-        role="separator" data-resize-handle="true"
-        aria-label="Resize compound information and visual panels"
-        aria-orientation="vertical"
-        aria-controls="information-pane"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={infoPercentage}
-        tabIndex={0}
-        title="Drag or use Left/Right arrows to resize · Enter or double-click to reset"
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') { event.preventDefault(); setInfoWidth(null); return; }
-          if (!['ArrowLeft', 'ArrowRight'].includes(event.key) || !panelRef.current) return;
-          event.preventDefault();
-          const current = panelRef.current.querySelector('[data-testid="compound-info-panel"]')?.getBoundingClientRect().width ?? MIN_COLUMN_WIDTH;
-          const maximum = Math.max(MIN_COLUMN_WIDTH, panelRef.current.clientWidth - 16 - DIVIDER_SIZE - MIN_COLUMN_WIDTH);
-          setInfoWidth(Math.min(maximum, Math.max(MIN_COLUMN_WIDTH, current + (event.key === 'ArrowRight' ? 16 : -16))));
-        }}
-        onDoubleClick={() => {
-          columnDragStart.current = null;
-          setInfoWidth(null);
-        }}
-        className="w-1.5 shrink-0 cursor-col-resize touch-none select-none border-x border-[#d6d6d6] bg-[#eeeeee] hover:bg-[#dddddd]"
-        onPointerDown={(event) => {
-          const informationPanel = panelRef.current?.querySelector('[data-testid="compound-info-panel"]');
-          columnDragStart.current = {
-            x: event.clientX,
-            width: informationPanel?.getBoundingClientRect().width ?? (panelRef.current?.clientWidth ?? 0) / 2
-          };
-          event.currentTarget.setPointerCapture(event.pointerId);
-        }}
-        onPointerMove={resizeColumns}
-        onPointerUp={finishColumnResize}
-        onPointerCancel={finishColumnResize}
-      />
-      <div className="grid min-h-0 min-w-0" style={{flex: "20 1 0"}}>
-        <JSmolViewer entry={entry} atomSites={atomSites} />
+      <div id="structure-pane" role="tabpanel" aria-labelledby="compound-tab-structure" hidden={activeTab!=='structure'}
+        className="min-h-0 min-w-0 flex-1" style={{display:activeTab==='structure'?'grid':'none'}}>
+        {structureOpened && <JSmolViewer entry={entry} atomSites={atomSites} />}
       </div>
     </div>
   );
 }
-

@@ -114,6 +114,8 @@ try {
   await run.ui(`(() => {const e=document.querySelector('#quick-search-space-group-number');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(String(entry.sg_number))});e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
   await pause(300);
   await run.ui("document.querySelector('.quick-search-dialog form').requestSubmit()");
+  for(let i=0;i<200;i++) { if(await run.ui("!!document.querySelector('#compound-tab-structure')")) break; await pause(100); }
+  await run.ui("document.querySelector('#compound-tab-structure').click()");
   for(let i=0;i<600;i++) { if(await run.ui("!!document.querySelector('[data-testid=compound-info-panel]') && !!document.querySelector('[data-role=pxrd-profile]') && !!document.querySelector('[aria-label=\"Crystal structure viewer\"] canvas')")) break; await pause(100); }
   assert.ok(await run.ui("!!document.querySelector('[data-testid=compound-info-panel]') && !!document.querySelector('[data-role=pxrd-profile]')"), 'Real-data details/PXRD did not render');
   if (process.argv.includes('--refinement')) {

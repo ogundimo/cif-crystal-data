@@ -29,7 +29,7 @@ export default function ResultsWorkspace({ searchPanel, searchOpen = false, empt
   const [selectionRevision, setSelectionRevision] = useState(0);
   const [searchHeight, setSearchHeight] = useLayoutPreference('search-height-v4', 50, validPercent);
   const [resultsHeight, setResultsHeight] = useLayoutPreference('results-height-v3', 50, validPercent);
-  const [tableWidth, setTableWidth] = useLayoutPreference('table-width-v3', 100 * 40 / 95, validPercent);
+  const [tableWidth, setTableWidth] = useLayoutPreference('table-width-v4-tabs', 50, validPercent);
   const height = searchOpen ? searchHeight : resultsHeight;
   const setHeight = searchOpen ? setSearchHeight : setResultsHeight;
   const selectedEntry = rows.find(entry => entry.id === selectedId) ?? rows[0];
@@ -37,7 +37,7 @@ export default function ResultsWorkspace({ searchPanel, searchOpen = false, empt
   function divider(vertical: boolean) {
     const value = vertical ? tableWidth : height;
     const setValue = vertical ? setTableWidth : setHeight;
-    const reset = () => setValue(vertical ? 100 * 40 / 95 : 50);
+    const reset = () => setValue(50);
     const resize = (delta: number, initial: number) => {
       const extent = vertical ? topRef.current?.clientWidth : workspaceRef.current?.clientHeight;
       if (extent) setValue(Math.max(10, Math.min(90, initial + delta / extent * 100)));
