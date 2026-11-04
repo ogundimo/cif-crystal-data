@@ -12,6 +12,8 @@ from rietx.viz.snapshot import stage_ticks
 
 
 def install(session, folder):
+    from refinement_dispersion import install_session
+    install_session(session, folder)
     session.settings_patch({"ui": {"theme": "system"}})
     # Serve a private copy with our plot adapter loaded before the upstream app.
     static = folder / 'desktop-gui'

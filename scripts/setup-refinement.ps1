@@ -21,6 +21,8 @@ Set-Content "$refinementRoot/python/python312._pth" -Value @('python312.zip','.'
 Set-Content "$refinementRoot/rietx-version.txt" -Value $refinementCommit -Encoding ascii
 Copy-Item "$refinementSource/LICENSE" "$refinementRoot/LICENSE-rietx.txt" -Force
 Copy-Item "$refinementSource/LICENSE-3RD-PARTY.md", "$refinementSource/ATTRIBUTION.md" $refinementRoot -Force
+& "$refinementRoot/python/python.exe" -s engine/rietx_compat.py --patch
+if ($LASTEXITCODE -ne 0) { throw 'rietx compatibility patch failed' }
 & "$refinementRoot/python/python.exe" -s engine/refinement.py --check
 if ($LASTEXITCODE -ne 0) { throw 'rietx runtime validation failed' }
 Write-Host "Refinement runtime ready: $refinementRoot"

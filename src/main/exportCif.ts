@@ -9,10 +9,10 @@ export function sanitizeFilenamePart(value: string): string {
   return WINDOWS_RESERVED_NAME.test(sanitized) ? `_${sanitized}` : sanitized;
 }
 
-export function buildCifExportFilename(formula: string, spaceGroupNumber: number): string {
-  return `${sanitizeFilenamePart(formula)}_${spaceGroupNumber}.cif`;
+export function buildCifExportFilename(formula: string, spaceGroupNumber: number | null): string {
+  return `${sanitizeFilenamePart(formula)}_${spaceGroupNumber ?? 'unk'}.cif`;
 }
 
-export function buildPxrdExportFilename(formula: string, spaceGroupNumber: number): string {
-  return `${sanitizeFilenamePart(formula)}_${spaceGroupNumber}.xy`;
+export function buildPxrdExportFilename(formula: string, spaceGroupNumber: number | null): string {
+  return `${sanitizeFilenamePart(formula)}_${spaceGroupNumber ?? 'unk'}.xy`;
 }

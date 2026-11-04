@@ -63,6 +63,9 @@
         "filter": [
           "refinement.py",
           "gui_bridge.py",
+          "refinement_cif.py",
+          "refinement_dispersion.py",
+          "rietx_compat.py",
           "gui_live.py",
           "gui_plot.js",
           "gui_desktop.css",

@@ -60,6 +60,7 @@ for (const name of ['LICENSE', 'LICENSE-3RD-PARTY.md', 'ATTRIBUTION.md']) {
   if (!response.ok) throw new Error(`Could not fetch ${name}: HTTP ${response.status}`);
   writeFileSync(join(runtime, name === 'LICENSE' ? 'LICENSE-rietx.txt' : name), await response.text());
 }
+run(python, ['-s', 'engine/rietx_compat.py', '--patch']);
 writeFileSync(join(runtime, 'rietx-version.txt'), commit + '\n');
 run(python, ['-I', 'engine/refinement.py', '--check']);
 writeFileSync(marker, JSON.stringify(expected));

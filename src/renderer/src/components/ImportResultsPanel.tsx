@@ -21,6 +21,12 @@ export default function ImportResultsPanel({ result, onDismiss }: Props) {
           Scanned <b>{result.total}</b> file(s): <b>{result.importedCount}</b> imported or updated
           {result.skippedCount > 0 && <>, <b>{result.skippedCount}</b> unchanged</>}.
         </p>
+        {result.details && <p className="mb-2 text-xs">
+          Records imported: {result.details.importedEntries}; incomplete: {result.details.incompleteRecords}.<br />
+          Metadata-only blocks skipped: {result.details.skippedMetadataBlocks}; metadata-only files: {result.details.metadataOnlyFiles}.<br />
+          Recovered files: {result.details.recoveredFiles}; failed files: {result.details.failedFiles}.
+        </p>}
+        {result.details?.warnings.map((warning,i)=><p key={i} className="mb-1 text-[11px]">Recovered {warning.filename}: {warning.reason}</p>)}
         {result.failures.length > 0 && (
           <>
             <p className="mb-1 font-semibold text-[#c42b1c]">Failures ({result.failures.length}):</p>

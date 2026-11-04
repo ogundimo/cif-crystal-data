@@ -1,10 +1,13 @@
 import type { AtomSiteRow, EntryRow, SymmetryOperationRow } from '../../shared/types';
+import { isPxrdEligible } from '../../shared/structureEligibility';
 import { ELEMENT_SYMBOLS } from '../../shared/periodicTableData';
 
 export interface PxrdPeak {
   twoTheta: number;
   intensity: number;
   hkl: string;
+  /** Individual reflections retained for non-destructive lattice adjustment. */
+  components?: PxrdPeak[];
 }
 
 export interface PxrdProfilePoint {
@@ -97,10 +100,10 @@ function expandAtoms(sites: AtomSiteRow[], operations: SymmetryOperationRow[]): 
   return atoms;
 }
 
-function reciprocalBasis(entry: EntryRow): [Vec3, Vec3, Vec3] | null {
-  const a = entry.cell_a_angstrom ?? entry.cell_a * 10;
-  const b = entry.cell_b_angstrom ?? entry.cell_b * 10;
-  const c = entry.cell_c_angstrom ?? entry.cell_c * 10;
+export function reciprocalBasis(entry: EntryRow): [Vec3, Vec3, Vec3] | null {
+  const a = entry.cell_a_angstrom ?? (entry.cell_a ?? Number.NaN) * 10;
+  const b = entry.cell_b_angstrom ?? (entry.cell_b ?? Number.NaN) * 10;
+  const c = entry.cell_c_angstrom ?? (entry.cell_c ?? Number.NaN) * 10;
   const alpha = (entry.cell_angle_alpha ?? 90) * DEG;
   const beta = (entry.cell_angle_beta ?? 90) * DEG;
   const gamma = (entry.cell_angle_gamma ?? 90) * DEG;
@@ -123,6 +126,7 @@ export function simulatePxrd(
   operations: SymmetryOperationRow[],
   wavelengthOverride?: number
 ): PxrdPeak[] {
+  if (!isPxrdEligible(entry, {atomSites:sites,symmetryOperations:operations})) return [];
   const basis = reciprocalBasis(entry);
   const atoms = expandAtoms(sites, operations);
   const wavelength = wavelengthOverride && wavelengthOverride > 0
@@ -133,7 +137,7 @@ export function simulatePxrd(
   if (!basis || atoms.length === 0) return [];
   const thetaMax = MAX_TWO_THETA * DEG / 2;
   const dMin = wavelength / (2 * Math.sin(thetaMax));
-  const lengths = [entry.cell_a_angstrom ?? entry.cell_a * 10, entry.cell_b_angstrom ?? entry.cell_b * 10, entry.cell_c_angstrom ?? entry.cell_c * 10];
+  const lengths = [entry.cell_a_angstrom ?? (entry.cell_a ?? Number.NaN) * 10, entry.cell_b_angstrom ?? (entry.cell_b ?? Number.NaN) * 10, entry.cell_c_angstrom ?? (entry.cell_c ?? Number.NaN) * 10];
   const limits = lengths.map((length) => Math.min(36, Math.max(1, Math.ceil(length / dMin) + 1)));
   const raw: PxrdPeak[] = [];
   for (let h = -limits[0]; h <= limits[0]; h += 1) {
@@ -168,7 +172,15 @@ export function simulatePxrd(
       }
     }
   }
-  raw.sort((a, b) => a.twoTheta - b.twoTheta);
+  const merged = mergePxrdPeaks(raw);
+  const maximum = Math.max(...merged.map((peak) => peak.intensity), 0);
+  return maximum === 0 ? [] : merged.map((peak) => ({ ...peak, intensity: peak.intensity * 100 / maximum,
+    components: peak.components?.map(component => ({ ...component, intensity: component.intensity * 100 / maximum })) }));
+}
+
+/** Merge nearby reflections, retaining their original positions and integrated intensities. */
+export function mergePxrdPeaks(raw: PxrdPeak[]): PxrdPeak[] {
+  raw = [...raw].sort((a, b) => a.twoTheta - b.twoTheta);
   const merged: PxrdPeak[] = [];
   for (const peak of raw) {
     const previous = merged.at(-1);
@@ -177,12 +189,12 @@ export function simulatePxrd(
       if (peak.intensity > previous.intensity) previous.hkl = peak.hkl;
       previous.twoTheta = (previous.twoTheta * previous.intensity + peak.twoTheta * peak.intensity) / total;
       previous.intensity = total;
+      previous.components!.push(...(peak.components ?? [peak]));
     } else {
-      merged.push({ ...peak });
+      merged.push({ ...peak, components: [...(peak.components ?? [peak])] });
     }
   }
-  const maximum = Math.max(...merged.map((peak) => peak.intensity), 0);
-  return maximum === 0 ? [] : merged.map((peak) => ({ ...peak, intensity: peak.intensity * 100 / maximum }));
+  return merged;
 }
 
 /** Broaden integrated reflection intensities with a Gaussian in 2θ. */

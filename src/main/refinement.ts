@@ -5,6 +5,8 @@ import { access, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { basename, dirname, extname, join } from 'node:path';
 import { experimentalExtensions, readExperimentalPoints } from './experimentalImport';
+import { parsePreparationFailure } from './refinementPreparation';
+import type { RefinementPreparationFailure } from '../shared/refinementPreparation';
 import { validateRefinementSettings, type ExperimentalPattern, type RefinementResult } from '../shared/refinement';
 import type { RefinementSource } from './refinementSource';
 import { refinementPythonPath } from './refinementRuntime';
@@ -115,6 +117,8 @@ export function registerRefinementHandlers(getCif: (entryId: number) => Promise<
       const log = createWriteStream(`${base}.log`, { flags: 'wx' });
       let tail = '';
       let partial = '';
+      let stderrPartial = '';
+      let preparationFailure:RefinementPreparationFailure|undefined;
       await new Promise<void>((resolve, reject) => {
         child = spawn(paths.python, ['-s', '-u', paths.script, requestPath], {
           cwd: outputFolder, windowsHide: true, shell: false,
@@ -141,13 +145,20 @@ export function registerRefinementHandlers(getCif: (entryId: number) => Promise<
             } else capture(Buffer.from(line + '\n'));
           }
         });
-        child.stderr?.on('data', capture);
+        child.stderr?.on('data', (data:Buffer) => {
+          capture(data);stderrPartial+=data.toString('utf8');
+          const lines=stderrPartial.split('\n');stderrPartial=lines.pop()??'';
+          for(const line of lines) preparationFailure=parsePreparationFailure(line)??preparationFailure;
+        });
         child.once('error', error => { clearTimeout(timer); log.end(); reject(error); });
         child.once('close', code => {
           if (partial) capture(Buffer.from(partial));
           clearTimeout(timer); log.end();
           if (forceCancel) clearTimeout(forceCancel);
-          if (code !== 0) reject(new Error(`rietx refinement failed. ${tail.slice(-1800)}\nLog: ${base}.log`));
+          if(stderrPartial) preparationFailure=parsePreparationFailure(stderrPartial)??preparationFailure;
+          const issue=preparationFailure?.issues?.[0];
+          const context=issue?` Phase ${issue.phase} (${issue.phaseName}): ${issue.element}, ${issue.energyKeV.toFixed(4)} keV / ${issue.wavelength.toFixed(6)} Å.`:'';
+          if (code !== 0) reject(new Error(`${preparationFailure ? preparationFailure.message+context : `rietx refinement failed. ${tail.slice(-1800)}`}\nLog: ${base}.log`));
           else resolve();
         });
       });

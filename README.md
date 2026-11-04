@@ -46,6 +46,40 @@ to replace the overlay, or use **Remove experimental** to clear it. The overlay 
 in the current chart session; it is not stored in the database or included in simulated
 `.xy` exports.
 
+## Auto Match
+
+Search, import an experimental PXRD pattern, then click **Auto Match** above the
+results table. All search candidates are ranked, including pages not yet displayed.
+With multiple experimental overlays, choose the dataset beside Auto Match.
+The table shows **Rank**, **Match**, and **Raw**. Hover over a score to inspect
+position agreement, coverage, profile similarity, and any cell/zero-offset adjustment.
+A high Match score means pattern similarity, not proof of phase identity.
+
+Select a ranked row to inspect its optimized overlay, then use Quick Match manually
+or continue to refinement. Resetting Quick Match preserves the ranking metadata.
+Changing the search session, experimental dataset, wavelength or FWHM invalidates
+scores. **Cancel** stops a running match. See [algorithm and limits](docs/auto-match.md).
+
+## Quick Match
+
+Use **Quick Match** above the calculated PXRD plot to adjust the selected phase's
+cell scale, independent lattice parameters, and constant 2θ zero offset live.
+Lengths are in ångströms; angles are in degrees. **Preserve symmetry** starts enabled
+and hides dependent parameters. Cell scale physically changes the lattice and peak
+positions through Bragg's law; the offset translates the calculated curve separately.
+Original reflection intensities are retained, so this is a rough position match.
+Settings belong to each displayed phase and do not change the CIF or refinement inputs.
+**Reset** restores that phase's original calculated pattern and clears its adjustments.
+
+A compact **Bragg** strip below the calculated pattern marks reflection positions
+for the selected phase. The **HKL** checkbox (off by default) adds horizontal labels
+for separated reflections above 10% of maximum intensity. Crowded labels are hidden. Hover over any selected-phase reflection, including weak ones,
+to show its stored HKL, displayed 2θ, lattice d-spacing, and original relative
+intensity in the existing bottom status bar. No floating popup covers the pattern.
+Each label shows one stored HKL; coincident reflections show the nearest one
+with an additional-overlap count in the status bar. Plot exports retain the strip and selected labels, hiding
+additional label collisions if the export is narrowed. A plot zero offset changes displayed 2θ while leaving d-spacing unchanged.
+
 ## Le Bail, Pawley and Rietveld refinement
 
 Select a method beside **Refine** in the simulated PXRD toolbar. The new window

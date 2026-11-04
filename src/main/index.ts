@@ -1,3 +1,4 @@
+import { isPxrdEligible, INCOMPLETE_STRUCTURE } from '../shared/structureEligibility';
 import { registerRietxGui } from './rietxGui';
 import { app, BrowserWindow, ipcMain, dialog, shell } from 'electron';
 import { readFile, stat, writeFile } from 'node:fs/promises';
@@ -19,7 +20,7 @@ import { resolvePublication } from './publicationResolver';
 import { getExperimental, registerRefinementHandlers } from './refinement';
 import { registerPlotExportHandlers } from './plotExport';
 import { screenWindowBounds,keepWindowOnScreen } from './windowBounds';
-import { resolveRefinementSource, storedStructureCif } from './refinementSource';
+import { storedStructureCif } from './refinementSource';
 import { XRAY_WAVELENGTHS, REFINEMENT_METHODS, METHOD_LABELS, type RefinementMethod } from '../shared/refinement';
 
 // Keep existing databases, settings and refinement projects across the rename.
@@ -106,13 +107,11 @@ app.whenReady().then(() => {
   registerPlotExportHandlers(__dirname);
   [registerRefinementHandlers, registerRietxGui].forEach(register => register(async entryId => {
     const database = await getDbModule();
-    const source = database.getCifViewerSourceRecord(entryId);
-    if (!source) throw new Error('The selected structure is no longer in the database.');
-    const entry = database.getDb().prepare('SELECT * FROM entries WHERE id = ?').get(entryId) as EntryRow;
-    const resolved = await resolveRefinementSource(source.source_path, source.data_block_index, readCifDataBlock, () => {
-      return storedStructureCif(entry, database.getAtomSites(entryId), database.getSymmetryOperations(entryId), database.getAtomSiteAnisotropic(entryId));
-    });
-    return { ...resolved, formula: entry.formula };
+    const entry = database.getDb().prepare('SELECT * FROM entries WHERE id = ?').get(entryId) as EntryRow | undefined;
+    if (!entry) throw new Error('The selected structure is no longer in the database.');
+    return { text: storedStructureCif(entry, database.getAtomSites(entryId), database.getSymmetryOperations(entryId), database.getAtomSiteAnisotropic(entryId)),
+      warnings: [], formula: entry.formula, entryId };
+
   }));
   ipcMain.handle('cif:openRefinementWindow', async (_event, entryId: unknown, method: RefinementMethod, experimentalId?: unknown, wavelength?: unknown, entryIds?: number[]) => {
     if (typeof entryId !== 'number' || !Number.isInteger(entryId) || entryId < 1) {
@@ -132,6 +131,12 @@ app.whenReady().then(() => {
     const database = await getDbModule();
     const entry = database.getDb().prepare('SELECT * FROM entries WHERE id = ?').get(entryId) as EntryRow | undefined;
     if (!entry) throw new Error('The selected compound is no longer in the database.');
+    for(const id of entryIds || [entryId]) {
+      const phase=database.getDb().prepare('SELECT * FROM entries WHERE id = ?').get(id) as EntryRow|undefined;
+      if(!phase || !isPxrdEligible(phase,{atomSites:database.getAtomSites(id),symmetryOperations:database.getSymmetryOperations(id)})) {
+        throw new Error(`${phase?.formula ?? id}: ${INCOMPLETE_STRUCTURE}`);
+      }
+    }
     // Recheck after database initialization, which may have yielded to another request.
     const pending = refinementWindows.get(windowKey);
     if (pending && !pending.isDestroyed()) { pending.focus(); return; }
@@ -139,9 +144,9 @@ app.whenReady().then(() => {
       view: 'refinement', entryIds: (entryIds || [entryId]).join(','), entryId: String(entryId), method, formula: entry.formula, spaceGroup: entry.space_group,
       experimentalId: typeof experimentalId === 'string' ? experimentalId : '',
       wavelength: String(wavelength ?? 1.5406),
-      a: String(entry.cell_a_angstrom ?? entry.cell_a * 10),
-      b: String(entry.cell_b_angstrom ?? entry.cell_b * 10),
-      c: String(entry.cell_c_angstrom ?? entry.cell_c * 10),
+      a: String(entry.cell_a_angstrom ?? (entry.cell_a ?? Number.NaN) * 10),
+      b: String(entry.cell_b_angstrom ?? (entry.cell_b ?? Number.NaN) * 10),
+      c: String(entry.cell_c_angstrom ?? (entry.cell_c ?? Number.NaN) * 10),
       alpha: String(entry.cell_angle_alpha ?? ''),
       beta: String(entry.cell_angle_beta ?? ''),
       gamma: String(entry.cell_angle_gamma ?? '')

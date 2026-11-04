@@ -1,4 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { refinementPython } from './refinement-runtime.mjs';
-const check = spawnSync(refinementPython(), ['-s', 'engine/test_refinement.py'], { stdio: 'inherit', windowsHide: true });
-if (check.status !== 0) process.exit(check.status ?? 1);
+for(const file of ['engine/test_refinement_dispersion.py','engine/test_refinement_cif.py','engine/test_refinement.py']) {
+  const check = spawnSync(refinementPython(), ['-s', file], { stdio: 'inherit', windowsHide: true });
+  if(check.status !== 0) process.exit(check.status ?? 1);
+}

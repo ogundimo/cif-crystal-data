@@ -6,7 +6,10 @@ import { randomUUID } from 'node:crypto';
 import { refinementPythonPath } from './refinementRuntime';
 import { getExperimental } from './refinement';
 import type { RefinementSource } from './refinementSource';
+import { loadRefinementPhases, parsePreparationFailure, RefinementPreparationError, startupFailure } from './refinementPreparation';
+import type { RefinementPreparationFailure, RietxGuiStartupResult } from '../shared/refinementPreparation';
 import { formulaPhaseNames } from '../shared/formulaPhaseNames';
+import { validateDispersionPolicy, DEFAULT_DISPERSION, type DispersionUpdateResult } from '../shared/dispersion';
 import { REFINEMENT_METHODS } from '../shared/refinement';
 import { defaultPlotDesign, fullPlotView, validatePlotSnapshot, type PlotSnapshot } from '../shared/plot';
 
@@ -15,19 +18,20 @@ interface GuiResult { result: {qpa?:{phases:{name:string;weight_fraction:number}
 
 export function registerRietxGui(getCif: (id: number) => Promise<RefinementSource>) {
   const sessions = new Map<number, Promise<{ child: ChildProcess; url: string; folder: string; fileName:string;method:string }>>();
-  ipcMain.handle('cif:startRietxGui', (event, input) => {
+  ipcMain.handle('cif:startRietxGui', (event, input):Promise<RietxGuiStartupResult> => {
     const owner = event.sender;
-    if (sessions.has(owner.id)) return sessions.get(owner.id)!.then(({url,folder})=>({url,folder}));
+    if (sessions.has(owner.id)) return sessions.get(owner.id)!.then(({url,folder})=>({url,folder}),error=>({error:startupFailure(error)}));
     const start = async () => {
       if (!input || !Array.isArray(input.entryIds) || input.entryIds.length < 1 || input.entryIds.length > 6 || input.entryIds.some((id: unknown)=>!Number.isInteger(id) || Number(id)<1) || !REFINEMENT_METHODS.includes(input.method) || !Number.isFinite(input.wavelength) || input.wavelength < .05 || input.wavelength > 5) throw new Error('Select valid phases, method and wavelength.');
+      const dispersion = validateDispersionPolicy(input.dispersion ?? DEFAULT_DISPERSION);
       const experimental = getExperimental(input.experimentalId);
-      const sources = await Promise.all([...new Set<number>(input.entryIds)].map(id=>getCif(id)));
-      const names = formulaPhaseNames(sources.map(source=>source.formula));
-      const phases = sources.map((source,i)=>({...source,name:names[i]}));
       const folder = join(app.getPath('userData'), 'refinements', randomUUID());
       await mkdir(folder, {recursive:true});
+      const sources = await loadRefinementPhases([...new Set<number>(input.entryIds)], getCif, folder);
+      const names = formulaPhaseNames(sources.map(source=>source.formula));
+      const phases = sources.map((source,i)=>({...source,name:names[i]}));
       const request = join(folder,'gui-request.json');
-      await writeFile(request, JSON.stringify({folder, phases, method:input.method, wavelength:input.wavelength, points:experimental.points.map(p=>[p.twoTheta,p.intensity])}));
+      await writeFile(request, JSON.stringify({folder, phases, dispersion, method:input.method, wavelength:input.wavelength, points:experimental.points.map(p=>[p.twoTheta,p.intensity])}));
       const runtime = app.isPackaged ? join(process.resourcesPath,'rietx-runtime') : join(app.getAppPath(),'.tools','rietx-runtime');
       const script = app.isPackaged ? join(process.resourcesPath,'engine','gui_bridge.py') : join(app.getAppPath(),'engine','gui_bridge.py');
       if(owner.isDestroyed()) throw new Error('Refinement window closed.');
@@ -35,21 +39,34 @@ export function registerRietxGui(getCif: (id: number) => Promise<RefinementSourc
       owner.once('destroyed',()=>{child.kill();sessions.delete(owner.id);});
       return await new Promise<{child:ChildProcess;url:string;folder:string;fileName:string;method:string}>((resolve,reject)=>{
         let buffer='', errors='';
+        let preparationFailure:RefinementPreparationFailure|undefined;
         const timer=setTimeout(()=>{child.kill();reject(new Error('RietX GUI startup timed out. '+errors));},120000);
         child.stderr.on('data',data=>{errors=(errors+String(data)).slice(-4000);});
         child.once('error',error=>{clearTimeout(timer);reject(error);});
-        child.once('exit',code=>{clearTimeout(timer);sessions.delete(owner.id);reject(new Error(`RietX GUI stopped (${code}). ${errors}`));});
+        child.once('close',code=>{clearTimeout(timer);sessions.delete(owner.id);
+          void writeFile(join(folder,'gui-startup.log'),errors,'utf8').catch(error=>console.error('Could not retain RietX startup log',error));
+          reject(preparationFailure ? new RefinementPreparationError(preparationFailure) : new Error(`RietX GUI stopped (${code}). ${errors}`));});
         child.stdout.on('data',data=>{
           buffer+=String(data);
           const lines=buffer.split('\n');buffer=lines.pop()!;
-          for(const line of lines) {try {const boot=JSON.parse(line);if(/^http:\/\/127\.0\.0\.1:\d+\/$/.test(boot.url)){clearTimeout(timer);resolve({child,url:boot.url,folder,fileName:experimental.fileName,method:input.method});}}catch{ /* Other engine output. */ }}
+          for(const line of lines) {const failure=parsePreparationFailure(line);if(failure){preparationFailure=failure;continue;}try {const boot=JSON.parse(line);if(/^http:\/\/127\.0\.0\.1:\d+\/$/.test(boot.url)){clearTimeout(timer);resolve({child,url:boot.url,folder,fileName:experimental.fileName,method:input.method});}}catch{ /* Other engine output. */ }}
         });
       });
     };
     const pending=start();sessions.set(owner.id,pending);pending.catch(()=>sessions.delete(owner.id));
-    return pending.then(({url,folder})=>({url,folder}));
+    return pending.then(({url,folder})=>({url,folder}),error=>({error:startupFailure(error)}));
   });
-  ipcMain.handle('cif:openRietxWorkFolder', async event => {
+  ipcMain.handle('cif:setRietxDispersion', async (event, input):Promise<DispersionUpdateResult> => {
+    const pending=sessions.get(event.sender.id);
+    if(!pending) throw new Error('Open the refinement first.');
+    const {url}=await pending;
+    const response=await fetch(url+'api/desktop/dispersion',input === undefined ? {signal:AbortSignal.timeout(10000)} : {
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(validateDispersionPolicy(input)),signal:AbortSignal.timeout(10000)});
+    const result=await response.json() as DispersionUpdateResult;
+    if(!response.ok) return {error:{message:'Could not update the dispersion source model.',details:JSON.stringify(result)}};
+    return result;
+  });
+  ipcMain.handle('cif:openRietxWorkFolder' , async event => {
     const pending=sessions.get(event.sender.id);
     if(!pending)throw new Error('Open the refinement first.');
     const {url}=await pending;

@@ -1,3 +1,4 @@
+import { validateDispersionPolicy, type DispersionPolicy } from './dispersion';
 export const REFINEMENT_METHODS = ['lebail', 'pawley', 'rietveld'] as const;
 export type RefinementMethod = typeof REFINEMENT_METHODS[number];
 export const METHOD_LABELS: Record<RefinementMethod, string> = { lebail: 'Le Bail', pawley: 'Pawley', rietveld: 'Rietveld' };
@@ -10,6 +11,7 @@ export interface ExperimentalPattern {
   points: { twoTheta: number; intensity: number }[];
 }
 export interface RefinementSettings {
+  dispersion?: DispersionPolicy;
   method: RefinementMethod;
   spaceGroup: string;
   cell: [number, number, number, number, number, number];
@@ -78,7 +80,7 @@ export function validateRefinementSettings(input: unknown): RefinementSettings {
   for (const key of ['refineCell', 'refineProfile', 'refineZero', 'refineCoordinates', 'refineBiso', 'refineOccupancy'] as const) if (typeof s[key] !== 'boolean') throw new Error('Invalid refinement flags.');
   if (!s.parameterEdits || typeof s.parameterEdits !== 'object' || Array.isArray(s.parameterEdits) || Object.keys(s.parameterEdits).length > 2000) throw new Error('Invalid parameter edits.');
   for (const [key, value] of Object.entries(s.parameterEdits)) if (!/^(phases|instrument)\.[\w.]+$/.test(key) || !Number.isFinite(value)) throw new Error('Invalid parameter edit.');
-  return { method: s.method, spaceGroup: s.spaceGroup.trim(), cell: [...s.cell], wavelength: s.wavelength, range: [...s.range],
+  return { ...(s.dispersion === undefined ? {} : {dispersion:validateDispersionPolicy(s.dispersion)}), method: s.method, spaceGroup: s.spaceGroup.trim(), cell: [...s.cell], wavelength: s.wavelength, range: [...s.range],
     geometry: s.geometry, radius: s.radius, polarization: s.polarization, zero: s.zero, profile: { ...s.profile }, shape: s.shape,
     backgroundTerms: s.backgroundTerms, maxPasses: s.maxPasses, maxIterations: s.maxIterations, extractionCycles: s.extractionCycles,
     refineCell: s.refineCell, refineProfile: s.refineProfile, refineZero: s.refineZero, refineCoordinates: s.refineCoordinates,

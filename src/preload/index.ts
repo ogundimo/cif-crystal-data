@@ -14,6 +14,7 @@ const api: CifApi = {
   savePlotExport: (design, view) => ipcRenderer.invoke('cif:savePlotExport', design, view),
   openManual: () => ipcRenderer.invoke('cif:openManual'),
   startRietxGui: input => ipcRenderer.invoke('cif:startRietxGui', input),
+  setRietxDispersion: policy => ipcRenderer.invoke('cif:setRietxDispersion', policy),
   openRietxWorkFolder: () => ipcRenderer.invoke('cif:openRietxWorkFolder'),
   rietxGuiPlot: () => ipcRenderer.invoke('cif:rietxGuiPlot'),
   openRefinementWindow: (entryId, method, experimentalId, wavelength, entryIds) => ipcRenderer.invoke('cif:openRefinementWindow', entryId, method, experimentalId, wavelength, entryIds),

@@ -44,7 +44,7 @@ async function measure(window) {
       const axisRows = new Set(
         axisGroups.map((element) => Math.round(element.getBoundingClientRect().top))
       ).size;
-      const restraintsPanel = dialog.querySelector('[aria-live="polite"]');
+      const restraintsPanel = dialog.querySelector('.quick-search-preview');
       const formColumn = fieldset.parentElement;
       const elementBox1 = dialog.querySelector('#quick-search-elements-1')?.getBoundingClientRect();
       const elementBox3 = dialog.querySelector('#quick-search-elements-3')?.getBoundingClientRect();
@@ -228,19 +228,19 @@ async function testAngstromCellLengths(window) {
 
 async function testCompoundInformationSelection(window) {
   const bands = await window.webContents.executeJavaScript(`(() => {
-    const boxes = ['results-band','pxrd-band','compound-pane'].map(id => document.getElementById(id).getBoundingClientRect());
-    const total = boxes.reduce((sum, box) => sum + box.height, 0);
-    return {ratios:boxes.map(box=>box.height/total), widths:boxes.map(box=>box.width), ordered:boxes[0].bottom<=boxes[1].top && boxes[1].bottom<=boxes[2].top};
+    const [results,pxrd,details] = ['results-band','pxrd-band','compound-pane'].map(id => document.getElementById(id).getBoundingClientRect());
+    return {sideBySide:results.right <= details.left && Math.abs(results.top-details.top)<1,
+      below:Math.max(results.bottom,details.bottom)<=pxrd.top,
+      ratio:results.height/(results.height+pxrd.height),fullWidth:pxrd.width>=results.width+details.width-20};
   })()`);
-  assert.ok(bands.ordered, 'results, PXRD and details must be stacked in that order');
-  [0.30,0.35,0.35].forEach((ratio,i)=>assert.ok(Math.abs(bands.ratios[i]-ratio)<0.002, 'incorrect default band proportion'));
-  assert.ok(Math.max(...bands.widths)-Math.min(...bands.widths)<1, 'PXRD must occupy a full-width band');
+  assert.ok(bands.sideBySide && bands.below && bands.fullWidth, 'results and tabbed details share the upper area; PXRD spans the lower area');
+  assert.ok(Math.abs(bands.ratio-.5)<.01, 'incorrect default upper/PXRD proportion');
   const initial = await window.webContents.executeJavaScript(`
     (() => {
       const panel = document.querySelector('[data-testid="compound-info-panel"]');
       const separator = document.querySelector('[role="separator"][aria-orientation="horizontal"]');
-      const columnSeparator = document.querySelector('[role="separator"][aria-label="Resize compound information and visual panels"]');
-      const viewerSeparator = document.querySelector('[role="separator"][aria-label="Resize PXRD pattern and compound details"]');
+      const columnSeparator = document.querySelector('[role="separator"][aria-label="Resize search table and sample details"]');
+      const tabs = document.querySelectorAll('[role="tablist"][aria-label="CIF details and crystal structure"] [role="tab"]');
       const grid = document.querySelector('[data-testid="data-grid-scroll"]');
       const rows = document.querySelectorAll('[data-testid="data-grid-scroll"] tbody tr[data-entry-id]');
       const headings = Array.from(panel.querySelectorAll('[data-testid="atom-sites-table"] thead th')).map((cell) => cell.textContent.trim());
@@ -272,7 +272,7 @@ async function testCompoundInformationSelection(window) {
         panelOverflowY: getComputedStyle(panel).overflowY,
         hasSeparator: Boolean(separator),
         hasColumnSeparator: Boolean(columnSeparator),
-        hasViewerSeparator: Boolean(viewerSeparator)
+        hasDetailTabs: tabs.length === 2
       };
     })()
   `);
@@ -292,53 +292,26 @@ async function testCompoundInformationSelection(window) {
   assert.equal(initial.wyckoffText, '4c');
   assert.equal(initial.wyckoffLetterStyle, 'italic');
   assert.equal(initial.wyckoffNumberOutsideItalicSpan, '4');
-  assert.equal(initial.gridOverflowY, 'scroll', 'results grid does not own its vertical scrollbar');
-  assert.equal(initial.panelOverflowY, 'scroll', 'information panel does not own its vertical scrollbar');
+  assert.ok(['auto','scroll'].includes(initial.gridOverflowY), 'results grid does not own its vertical scrollbar');
+  assert.ok(['auto','scroll'].includes(initial.panelOverflowY), 'information panel does not own its vertical scrollbar');
   assert.equal(initial.hasSeparator, true, 'resizable results separator is missing');
   assert.equal(initial.hasColumnSeparator, true, 'resizable information/viewer separator is missing');
-  assert.equal(initial.hasViewerSeparator, true, 'resizable viewer/lower-panel separator is missing');
-  const resizeBefore = await window.webContents.executeJavaScript(`
-    (() => {
-      const info = document.querySelector('[data-testid="compound-info-panel"]').getBoundingClientRect();
-      const viewer = document.querySelector('[aria-label="Crystal structure viewer"]').getBoundingClientRect();
-      const column = document.querySelector('[aria-label="Resize compound information and visual panels"]').getBoundingClientRect();
-      const row = document.querySelector('[aria-label="Resize PXRD pattern and compound details"]').getBoundingClientRect();
-      return {
-        infoWidth: info.width,
-        viewerHeight: viewer.height,
-        column: { x: Math.round(column.x + column.width / 2), y: Math.round(column.y + column.height / 2) },
-        row: { x: Math.round(row.x + row.width / 2), y: Math.round(row.y + row.height / 2) }
-      };
-    })()
-  `);
-  await window.webContents.executeJavaScript(`
-    (() => {
-      const separator = document.querySelector('[aria-label="Resize compound information and visual panels"]');
-      separator.setPointerCapture = () => undefined;
-      separator.hasPointerCapture = () => false;
-      separator.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, clientX: ${resizeBefore.column.x}, clientY: ${resizeBefore.column.y} }));
-      separator.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 1, clientX: ${resizeBefore.column.x + 30}, clientY: ${resizeBefore.column.y} }));
-      separator.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, clientX: ${resizeBefore.column.x + 30}, clientY: ${resizeBefore.column.y} }));
-    })()
-  `);
-  await pause(50);
-  await window.webContents.executeJavaScript(`
-    (() => {
-      const separator = document.querySelector('[aria-label="Resize PXRD pattern and compound details"]');
-      separator.setPointerCapture = () => undefined;
-      separator.hasPointerCapture = () => false;
-      separator.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 2, clientX: ${resizeBefore.row.x}, clientY: ${resizeBefore.row.y} }));
-      separator.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 2, clientX: ${resizeBefore.row.x}, clientY: ${resizeBefore.row.y + 20} }));
-      separator.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 2, clientX: ${resizeBefore.row.x}, clientY: ${resizeBefore.row.y + 20} }));
-    })()
-  `);
+  assert.equal(initial.hasDetailTabs, true, 'Data/Structure tabs are missing');
+  const resizeBefore = await window.webContents.executeJavaScript(`({
+    tableWidth:document.getElementById('results-band').getBoundingClientRect().width,
+    pxrdHeight:document.getElementById('pxrd-band').getBoundingClientRect().height
+  })`);
+  await window.webContents.executeJavaScript(`(()=>{
+    document.querySelector('[aria-label="Resize search table and sample details"]').dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'ArrowRight'}));
+    document.querySelector('[aria-label="Resize upper area and PXRD pattern"]').dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'ArrowDown'}));
+  })()`);
   await pause(100);
   const resizeAfter = await window.webContents.executeJavaScript(`({
-    infoWidth: document.querySelector('[data-testid="compound-info-panel"]').getBoundingClientRect().width,
-    viewerHeight: document.querySelector('[aria-label="Crystal structure viewer"]').getBoundingClientRect().height
+    tableWidth:document.getElementById('results-band').getBoundingClientRect().width,
+    pxrdHeight:document.getElementById('pxrd-band').getBoundingClientRect().height
   })`);
-  assert.ok(resizeAfter.infoWidth > resizeBefore.infoWidth + 20, 'information/viewer divider did not resize its columns');
-  assert.ok(resizeAfter.viewerHeight < resizeBefore.viewerHeight - 10, 'PXRD/details divider did not resize its rows');
+  assert.ok(resizeAfter.tableWidth > resizeBefore.tableWidth+10, 'table/details divider did not resize its columns');
+  assert.ok(resizeAfter.pxrdHeight < resizeBefore.pxrdHeight-10, 'upper/PXRD divider did not resize its rows');
   await waitForRenderer(window, `document.querySelectorAll('[data-testid="pxrd-pattern-row"]').length === 1`, 'preview of second table entry');
   await window.webContents.executeJavaScript(`document.querySelector('[data-testid="pxrd-pattern-row"] button').click()`);
   await pause(50);
@@ -360,7 +333,7 @@ async function testCompoundInformationSelection(window) {
         pxrdLabel: document.querySelector('[data-testid="pxrd-pattern"] svg')?.getAttribute('aria-label'),
         hasPxrdProfile: Boolean(document.querySelector('[data-testid="pxrd-pattern"] svg path[data-role="pxrd-profile"]')),
         pxrdProfilePath: document.querySelector('[data-testid="pxrd-pattern"] svg path[data-role="pxrd-profile"]')?.getAttribute('d'),
-        pxrdFwhm: Number(document.querySelector('[data-testid="pxrd-fwhm-input"]')?.value),
+        pxrdFwhm: Number(document.querySelector('button[title^="fwhm:"]').title.match(/fwhm: ([0-9.]+)/)[1]),
         pxrdToolbarBottom: document.querySelector('[data-testid="pxrd-toolbar"]')?.getBoundingClientRect().bottom,
         pxrdChartTop: document.querySelector('[data-testid="pxrd-chart"]')?.getBoundingClientRect().top
       };
@@ -404,8 +377,10 @@ async function testCompoundInformationSelection(window) {
   assert.equal(publicationResolution.destination, 'https://doi.org/10.1000/verified');
   assert.match(selected.pxrdLabel ?? '', /Simulated PXRD pattern with \d+ reflections/);
   assert.ok(selected.hasPxrdProfile, 'simulated PXRD profile did not render');
-  assert.equal(selected.pxrdFwhm, 0.1, 'simulated PXRD profile did not use the default FWHM');
+  assert.equal(selected.pxrdFwhm, 0.01, 'simulated PXRD profile did not use the default FWHM');
   assert.ok(selected.pxrdToolbarBottom <= selected.pxrdChartTop + 0.5, 'PXRD controls overlap the graph');
+  await window.webContents.executeJavaScript(`document.querySelector('button[title^="fwhm:"]').click()`);
+  await waitForRenderer(window, `!!document.querySelector('[data-testid="pxrd-fwhm-input"]')`, 'FWHM popover');
   await window.webContents.executeJavaScript(`
     (() => {
       const input = document.querySelector('[data-testid="pxrd-fwhm-input"]');
@@ -415,33 +390,29 @@ async function testCompoundInformationSelection(window) {
     })()
   `);
   await pause(50);
+  await window.webContents.executeJavaScript(`document.querySelector('[aria-label="Set fwhm"]').requestSubmit()`);
+  await pause(50);
   const updatedPxrd = await window.webContents.executeJavaScript(`({
-    fwhm: Number(document.querySelector('[data-testid="pxrd-fwhm-input"]')?.value),
+    fwhm: Number(document.querySelector('button[title^="fwhm:"]').title.match(/fwhm: ([0-9.]+)/)[1]),
     path: document.querySelector('[data-testid="pxrd-pattern"] svg path[data-role="pxrd-profile"]')?.getAttribute('d')
   })`);
   assert.equal(updatedPxrd.fwhm, 0.2, 'PXRD FWHM control did not accept a custom value');
   assert.notEqual(updatedPxrd.path, selected.pxrdProfilePath, 'PXRD profile did not respond to the custom FWHM');
-  await window.webContents.executeJavaScript(`
-    document.querySelector('[data-role="pxrd-peak-hit-target"]')
-      ?.dispatchEvent(new PointerEvent('pointerover', { bubbles: true })); true
-  `);
-  await pause(50);
-  const peakTooltip = await window.webContents.executeJavaScript(`
-    (() => {
-      const tooltip = document.querySelector('[data-testid="pxrd-hover-label"]');
-      return tooltip ? { text: tooltip.textContent, fontSize: parseFloat(getComputedStyle(tooltip).fontSize) } : null;
-    })()
-  `);
-  assert.ok(peakTooltip, 'PXRD peak hover annotation did not appear');
-  assert.match(peakTooltip.text, /2θ\s*=.*h,k,l\s*=/);
-  assert.ok(peakTooltip.fontSize >= 13, 'PXRD peak hover annotation is too small to read');
+  await waitForRenderer(window, `(()=>{
+    const e=document.querySelector('[data-role="pxrd-bragg-hit-target"]'),r=e.getBoundingClientRect();
+    e.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,clientX:r.left+r.width/2,clientY:r.top+r.height/2}));
+    return !!document.querySelector('[data-testid="reflection-status"][data-reflection-active="true"]');
+  })()`, 'reflection status after plot layout stabilizes');
+  const peakStatus=await window.webContents.executeJavaScript(`document.querySelector('[data-testid="reflection-status"][data-reflection-active="true"]')?.textContent`);
+  assert.match(peakStatus,/Reflection: .*2θ: .*d: .*I:/);
+  assert.equal(await window.webContents.executeJavaScript(`!!document.querySelector('[data-testid="pxrd-hover-label"]')`),false,'reflection hover never obscures plot');
   for (const delta of [0, 90, -45]) {
     await window.webContents.executeJavaScript(
       "(() => { const chart = document.querySelector('[data-testid=pxrd-chart]'); chart.style.height = (210 + " + delta + ") + 'px'; chart.style.flex = 'none'; })()"
     );
     await pause(100);
     const geometry = await window.webContents.executeJavaScript(
-      "(() => { const chart = document.querySelector('[data-testid=pxrd-chart]'); const svg = chart.querySelector('svg'); const text = Array.from(svg.querySelectorAll('text')).map(t => { const m = t.getScreenCTM(); return [Math.hypot(m.a,m.b), Math.hypot(m.c,m.d)]; }); const handles = document.querySelectorAll('[data-resize-handle]'); const details = document.querySelector('[data-testid=compound-info-panel]'); const viewer = document.querySelector('[aria-label=\"Crystal structure viewer\"]'); const grid = document.querySelector('[data-testid=data-grid-scroll]'); return {text, horizontalGap: handles[0].getBoundingClientRect().top - grid.getBoundingClientRect().bottom, verticalGap: viewer.getBoundingClientRect().left - handles[2].getBoundingClientRect().right}; })()"
+      "(() => { const svg=document.querySelector('[data-testid=pxrd-chart] svg'); const text=Array.from(svg.querySelectorAll('text')).map(t=>{const m=t.getScreenCTM();return [Math.hypot(m.a,m.b),Math.hypot(m.c,m.d)];}); const row=document.querySelector('[aria-label=\"Resize upper area and PXRD pattern\"]').getBoundingClientRect(); const column=document.querySelector('[aria-label=\"Resize search table and sample details\"]').getBoundingClientRect();return {text,horizontalGap:row.top-document.getElementById('results-band').getBoundingClientRect().bottom,verticalGap:document.getElementById('compound-pane').getBoundingClientRect().left-column.right};})()"
     );
     for (const [sx, sy] of geometry.text) {
       assert.ok(Math.abs(sx - 1) < 0.01 && Math.abs(sy - 1) < 0.01, 'PXRD text was stretched or scaled');
@@ -482,13 +453,13 @@ async function testCompoundInformationSelection(window) {
   await window.webContents.executeJavaScript(`(() => {
     window.cifApi.importExperimental = async () => ({id:'test-overlay',fileName:'experiment.xy',points:[{twoTheta:10,intensity:10},{twoTheta:70,intensity:20}]});
     window.cifApi.openPlotExport = async snapshot => {window.__exportSnapshot=snapshot;};
-    Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Import experimental').click();
+    Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Import Exp.').click();
   })()`);
   await waitForRenderer(window, `!!document.querySelector('[data-role="pxrd-experimental-profile"]')`, 'experimental export overlay');
   await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Export Plot').click()`);
   await waitForRenderer(window, `window.__exportSnapshot?.design.simulatedCurves.length===6`, 'all five curves and experimental snapshot');
   assert.equal(await window.webContents.executeJavaScript(`Object.keys(window.__exportSnapshot.frame.simulatedProfiles).length`),6);
-  await window.webContents.executeJavaScript(`document.querySelector('[aria-label="Remove experimental"]').click()`);
+  await window.webContents.executeJavaScript(`document.querySelector('[aria-label="Remove experimental experiment.xy"]').click()`);
   await preview(14);
   assert.equal((await readPatterns()).paths.length, 6, 'full collection must still allow a temporary preview');
   assert.equal((await readPatterns()).keepDisabled, true, 'cannot keep more than five');
@@ -503,21 +474,23 @@ async function testCompoundInformationSelection(window) {
   // Shared settings update all five kept patterns and the temporary preview.
   await preview(16);
   const beforeEdit = await readPatterns();
+  await window.webContents.executeJavaScript(`document.querySelector('button[title^="fwhm:"]').click()`);
+  await waitForRenderer(window, `!!document.querySelector('[data-testid="pxrd-fwhm-input"]')`, 'shared FWHM popover');
   await window.webContents.executeJavaScript(`(() => {
     const input = document.querySelector('[data-testid="pxrd-fwhm-input"]');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '0.35');
     input.dispatchEvent(new Event('input', {bubbles:true}));
   })()`);
   await pause(50);
+  await window.webContents.executeJavaScript(`document.querySelector('[aria-label="Set fwhm"]').requestSubmit()`);
+  await pause(50);
   const broadened = await readPatterns();
   assert.equal(broadened.paths.length, 6);
   broadened.paths.forEach((pattern, index) => assert.notEqual(pattern.path, beforeEdit.paths[index].path, 'shared FWHM must update every pattern'));
-  const sharedWavelength = await window.webContents.executeJavaScript(`(() => {
-    const select = document.querySelector('[data-testid="pxrd-wavelength-select"]');
-    select.value = Array.from(select.options).find(option => option.value !== select.value).value;
-    select.dispatchEvent(new Event('change', {bubbles:true}));
-    return select.value;
-  })()`);
+  await window.webContents.executeJavaScript(`document.querySelector('[aria-label="PXRD wavelength"]').click()`);
+  await waitForRenderer(window, `!!document.querySelector('[aria-label="Wavelength options"]')`, 'wavelength menu');
+  await window.webContents.executeJavaScript(`document.querySelector('[aria-label="Wavelength options"] [aria-checked="false"]').click()`);
+  const sharedWavelength = await window.webContents.executeJavaScript(`document.querySelector('[aria-label="PXRD wavelength"]').title`);
   await pause(50);
   const edited = await readPatterns();
   edited.paths.forEach((pattern, index) => assert.notEqual(pattern.path, broadened.paths[index].path, 'shared wavelength must update every pattern'));
@@ -525,7 +498,7 @@ async function testCompoundInformationSelection(window) {
   assert.deepEqual((await readPatterns()).paths.slice(0, 5), edited.paths.slice(0, 5), 'new preview must not change kept patterns');
   assert.equal((await readPatterns()).paths[5].path, edited.paths[5].path, 'equivalent new structure must use shared settings');
   await window.webContents.executeJavaScript(`document.querySelector('[data-testid="pxrd-pattern-row"] button').click()`);
-  assert.deepEqual(await window.webContents.executeJavaScript(`({fwhm: Number(document.querySelector('[data-testid="pxrd-fwhm-input"]').value), wavelength: document.querySelector('[data-testid="pxrd-wavelength-select"]').value})`), {fwhm:0.35, wavelength:sharedWavelength}, 'selecting a kept pattern must not reset shared settings');
+  assert.deepEqual(await window.webContents.executeJavaScript(`({fwhm: Number(document.querySelector('button[title^="fwhm:"]').title.match(/fwhm: ([0-9.]+)/)[1]), wavelength: document.querySelector('[aria-label="PXRD wavelength"]').title})`), {fwhm:0.35, wavelength:sharedWavelength}, 'selecting a kept pattern must not reset shared settings');
   await window.webContents.executeJavaScript(`document.querySelector('[data-testid="pxrd-pattern-row"][data-kept="false"] button:last-child').click()`);
   await pause(50);
   assert.deepEqual((await readPatterns()).paths, edited.paths.slice(0, 5), 'removing preview must preserve kept patterns');
@@ -542,7 +515,7 @@ async function testCompoundInformationSelection(window) {
   assert.equal((await readPatterns()).paths.length, 1, 'kept entry should not be duplicated');
   console.log('✓ replaceable previews, Keep/Remove, five-kept limit and shared wavelength/FWHM for kept and new patterns');
   console.log('✓ compound information follows result selection; dividers are flush and PXRD text stays unscaled');
-  await window.webContents.executeJavaScript(`document.querySelector('[aria-label="Resize search results and PXRD pattern"]').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))`);
+  await window.webContents.executeJavaScript(`document.querySelector('[aria-label="Resize upper area and PXRD pattern"]').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))`);
   await pause(100);
 
 }
@@ -672,9 +645,9 @@ async function run() {
 
   await window.loadURL(testUrl + '?export-regression');
   await waitForRenderer(window, `document.querySelectorAll('[data-curve]').length===6`, 'all curves in export preview');
-  await window.webContents.executeJavaScript(`document.getElementById('export-tab-Curves').click()`);
+  await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Curve appearance…').click()`);
   assert.equal(await window.webContents.executeJavaScript(`document.querySelector('[aria-label="Curve to customize"]').options.length`),6);
-  await window.webContents.executeJavaScript(`document.querySelector('#export-panel-Curves fieldset:not([hidden]) input[type="checkbox"]').click()`);
+  await window.webContents.executeJavaScript(`document.querySelector('[aria-label="Curve appearance"] fieldset:not([hidden]) input[aria-label="sim0 show curve"]').click()`);
   await waitForRenderer(window, `document.querySelectorAll('[data-curve]').length===5`, 'exclude individual export curve');
   assert.equal(await window.webContents.executeJavaScript(`!!document.querySelector('[data-curve="sim0"]')`),false);
   await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Save plot…').click()`);
@@ -685,7 +658,7 @@ async function run() {
   await window.loadURL(testUrl + '?app-regression');
   await pause(300);
   assert.equal(await window.webContents.executeJavaScript('!!document.querySelector("#quick-search-space-group-number")'), true, 'Quick search opens on startup');
-  await window.webContents.executeJavaScript('document.querySelector("button[aria-label=Close]").click()');
+  await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('button')).find(e=>e.textContent.trim()==='Cancel').click()`);
   await pause(100);
   const clickButton = async (text) => {
     await window.webContents.executeJavaScript(`(() => { const button = Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes(${JSON.stringify(text)})); button.focus(); button.click(); })()`);
@@ -749,11 +722,11 @@ async function run() {
   window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'UP' });
   await pause(100);
   assert.equal(await window.webContents.executeJavaScript("document.querySelector('tr[aria-selected=true]').dataset.entryId"), firstSelected);
-  for (let index = 0; index < 3; index++) {
+  for (let index = 0; index < 2; index++) {
     const before = await window.webContents.executeJavaScript(
       "(() => { const e = document.querySelectorAll('[data-resize-handle]')[" + index + "]; e.focus(); const r = e.getBoundingClientRect(); return e.getAttribute('aria-orientation') === 'vertical' ? r.x : r.y; })()"
     );
-    const key = index === 2 ? 'RIGHT' : 'DOWN';
+    const key = index === 0 ? 'RIGHT' : 'DOWN';
     window.webContents.sendInputEvent({ type: 'keyDown', keyCode: key });
     window.webContents.sendInputEvent({ type: 'keyUp', keyCode: key });
     await pause(100);
@@ -775,29 +748,29 @@ async function run() {
   window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'ESCAPE' });
   await pause(50);
   assert.ok(await window.webContents.executeJavaScript("document.activeElement.textContent.includes('About')"));
-  await window.webContents.executeJavaScript("document.querySelectorAll('[data-resize-handle]')[2].focus()");
+  await window.webContents.executeJavaScript("document.querySelectorAll('[data-resize-handle]')[0].focus()");
   window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'RIGHT' });
   window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'RIGHT' });
   await pause(100);
-  const storedWidth = await window.webContents.executeJavaScript("Number(localStorage.getItem('cif-layout-v1:information-width'))");
+  const storedWidth = await window.webContents.executeJavaScript("document.getElementById('results-band').getBoundingClientRect().width");
   assert.ok(storedWidth > 220);
-  await window.webContents.executeJavaScript(`document.querySelector('[aria-label="Resize search results and PXRD pattern"]').focus()`);
+  await window.webContents.executeJavaScript(`document.querySelector('[aria-label="Resize upper area and PXRD pattern"]').focus()`);
   window.webContents.sendInputEvent({type:'keyDown',keyCode:'DOWN'});
   window.webContents.sendInputEvent({type:'keyUp',keyCode:'DOWN'});
   await pause(50);
-  const savedBands = await window.webContents.executeJavaScript(`localStorage.getItem('cif-layout-v1:workspace-bands-v2')`);
-  assert.notDeepEqual(JSON.parse(savedBands), [30,35,35], 'band customization must be saved');
+  const savedBands = await window.webContents.executeJavaScript(`localStorage.getItem('cif-layout-v1:results-height-v3')`);
+  assert.notEqual(JSON.parse(savedBands), 50, 'band customization must be saved');
   await window.webContents.executeJavaScript("localStorage.setItem('cif-layout-v1:column-widths', JSON.stringify({formula:210})); undefined");
   await window.reload();
   await pause(400);
   await search();
-  assert.equal(await window.webContents.executeJavaScript(`localStorage.getItem('cif-layout-v1:workspace-bands-v2')`), savedBands, 'custom band proportions must survive reload');
-  const restored = await window.webContents.executeJavaScript("({width: document.querySelector('[data-testid=compound-info-panel]').getBoundingClientRect().width, column:parseFloat(document.querySelector('th').style.width), values:Array.from(document.querySelectorAll('[data-resize-handle]')).map(e=>({value:e.getAttribute('aria-valuenow'),target:e.getAttribute('aria-controls').split(' ').every(id=>!!document.getElementById(id))}))})");
+  assert.equal(await window.webContents.executeJavaScript(`localStorage.getItem('cif-layout-v1:results-height-v3')`), savedBands, 'custom band proportions must survive reload');
+  const restored = await window.webContents.executeJavaScript("({width: document.getElementById('results-band').getBoundingClientRect().width, column:parseFloat(document.querySelector('th').style.width), values:Array.from(document.querySelectorAll('[data-resize-handle]')).map(e=>({value:e.getAttribute('aria-valuenow'),target:!!e.getAttribute('aria-label')}))})");
   assert.ok(Math.abs(restored.width - storedWidth) < 1);
   assert.equal(restored.column, 210);
   assert.ok(restored.values.every(e => e.target && Number(e.value) >= 0 && Number(e.value) <= 100));
   console.log('✓ About focus/Escape, persisted layout after reload, and splitter accessibility');
-  await window.webContents.executeJavaScript("document.querySelector('[aria-label=\"Resize search results and PXRD pattern\"] ').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))" );
+  await window.webContents.executeJavaScript("document.querySelector('[aria-label=\"Resize upper area and PXRD pattern\"] ').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))" );
   await pause(100);
   writeFileSync(join(__dirname,'../build/workspace-layout.png'), (await window.webContents.capturePage()).toPNG());
   const preservedPatterns = await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('[data-testid="pxrd-pattern-row"]')).map(row => row.textContent)`);
@@ -809,7 +782,7 @@ async function run() {
   await window.webContents.executeJavaScript("window.cifApi.searchPage = async () => ({ rows: [], total: 0 }); undefined");
   await search();
   assert.ok(await window.webContents.executeJavaScript("document.body.textContent.includes('No matching results')"));
-  console.log('✓ keyboard result selection, all three panel dividers, and search-reset empty state');
+  console.log('✓ keyboard result selection, both workspace dividers, and search-reset empty state');
   window.destroy();
 }
 

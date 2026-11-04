@@ -2,6 +2,7 @@
 // Extracts only the tags this application needs.
 
 import { LEVEL_CELL, LEVEL_FULL } from '../shared/types';
+import { deriveComposition } from './deriveComposition';
 
 export interface ElementCount {
   element: string;
@@ -48,19 +49,20 @@ export interface ParsedPublAuthor {
 }
 
 export interface CifEntry {
+  recoveredMetadata?: string[];
   formula: string;
   elements: ElementCount[];
-  cell_a: number;
-  cell_b: number;
-  cell_c: number;
-  cellAAngstrom: number;
-  cellBAngstrom: number;
-  cellCAngstrom: number;
+  cell_a: number | null;
+  cell_b: number | null;
+  cell_c: number | null;
+  cellAAngstrom: number | null;
+  cellBAngstrom: number | null;
+  cellCAngstrom: number | null;
   cellAlpha: number | null;
   cellBeta: number | null;
   cellGamma: number | null;
   cellVolume: number | null;
-  sg_number: number;
+  sg_number: number | null;
   space_group: string;
   reference: string;
   level: string;
@@ -558,36 +560,55 @@ function cleanDoi(value: string | null): string {
     .replace(/[\s.,;]+$/, '');
 }
 
+export const FORMULA_TAG_PRIORITY = ['_chemical_formula_sum', '_chemical_formula_structural', '_chemical_formula_moiety', '_pauling_file_chemical_formula'] as const;
+
+/** One formula decision for import and all existing parser callers. Invalid explicit formulas remain errors. */
+function extractFormula(tags:Map<string,string>,sites:ParsedAtomSite[],symmetry:ParsedSymmetryOperation[]):{formula:string;elements:ElementCount[]} {
+  for(const tag of FORMULA_TAG_PRIORITY){
+    const raw=getRaw(tags,tag);
+    if(raw===undefined)continue;
+    const value=stripQuotes(raw).trim();
+    if(!hasCifValue(value))continue;
+    // Compact MPDS/structural formulas use the same existing element/count parser after token separation.
+    const normalized=value.replace(/(?=[A-Z])/g,' ');
+    const elements=tag==='_chemical_formula_moiety'?parseFormulaMoiety(normalized):parseFormulaSum(normalized);
+    const formula=tag==='_pauling_file_chemical_formula'||tag==='_chemical_formula_structural'
+      ? elements.map(p=>`${p.element}${p.count===1?'':formatCount(p.count)}`).join('') : formatFormula(elements);
+    return {formula,elements};
+  }
+  const number=Number(stripQuotes(getRaw(tags,'_space_group_IT_number')??getRaw(tags,'_symmetry_Int_Tables_number')??''));
+  const z=nullableNumber(getRaw(tags,'_cell_formula_units_z'));
+  const composition=deriveComposition(sites,symmetry,number,z);
+  if(!composition)throw new Error('Missing chemical formula');
+  // Keep the derived result on the existing normalization path, including its stable element order.
+  const elements=parseFormulaSum(composition.map(p=>`${p.element}${formatCount(p.count)}`).join(' '));
+  return {elements,formula:elements.map(p=>`${p.element}${p.count===1?'':formatCount(p.count)}`).join('')};
+}
+
 /** Parse full CIF file text into the fields this app persists. */
-export function parseCif(text: string): CifEntry {
-  const { tags, hasAnisoLabel, atomSites, publAuthors, symmetryOperations, atomSiteAnisotropic } = scanCif(text);
-
-  const sumRaw = getRaw(tags, '_chemical_formula_sum');
-  const moietyRaw = getRaw(tags, '_chemical_formula_moiety');
-  if (!hasCifValue(sumRaw) && !hasCifValue(moietyRaw)) {
-    throw new Error('Missing chemical formula');
+function parseScanned(raw: ReturnType<typeof scanCif>): CifEntry {
+  const { tags, hasAnisoLabel, atomSites, publAuthors, symmetryOperations, atomSiteAnisotropic } = raw;
+  for (const tag of RECOVERABLE_METADATA) {
+    const value = getClean(tags, tag);
+    if (value !== null && !NUMERIC_METADATA.test(value)) throw new Error(`Invalid numeric metadata ${tag}: ${value}`);
   }
-  const elements = hasCifValue(sumRaw)
-    ? parseFormulaSum(sumRaw)
-    : parseFormulaMoiety(moietyRaw as string);
-  const formula = formatFormula(elements);
 
-  const aRaw = getRaw(tags, '_cell_length_a');
-  const bRaw = getRaw(tags, '_cell_length_b');
-  const cRaw = getRaw(tags, '_cell_length_c');
-  if (!hasCifValue(aRaw) || !hasCifValue(bRaw) || !hasCifValue(cRaw)) {
-    throw new Error('Missing cell length tag(s)');
-  }
-  const cellAAngstrom = stripUncertainty(aRaw);
-  const cellBAngstrom = stripUncertainty(bRaw);
-  const cellCAngstrom = stripUncertainty(cRaw);
-  // These legacy searchable columns remain in nanometres; explicit columns below store Å.
-  const cell_a = cellAAngstrom / 10;
-  const cell_b = cellBAngstrom / 10;
-  const cell_c = cellCAngstrom / 10;
-  if (!Number.isFinite(cell_a)) throw new Error('Invalid _cell_length_a');
-  if (!Number.isFinite(cell_b)) throw new Error('Invalid _cell_length_b');
-  if (!Number.isFinite(cell_c)) throw new Error('Invalid _cell_length_c');
+  const {formula,elements}=extractFormula(tags,atomSites,symmetryOperations);
+
+  const length = (tag: string): number | null => {
+    const raw = getRaw(tags, tag);
+    if (!hasCifValue(raw)) return null;
+    const value = stripUncertainty(raw);
+    if (!Number.isFinite(value) || value <= 0) throw new Error(`Invalid ${tag}`);
+    return value;
+  };
+  const cellAAngstrom = length('_cell_length_a');
+  const cellBAngstrom = length('_cell_length_b');
+  const cellCAngstrom = length('_cell_length_c');
+  // Preserve the legacy searchable nanometre columns; unknown values remain SQL NULL.
+  const cell_a = cellAAngstrom === null ? null : cellAAngstrom / 10;
+  const cell_b = cellBAngstrom === null ? null : cellBAngstrom / 10;
+  const cell_c = cellCAngstrom === null ? null : cellCAngstrom / 10;
 
   const validAngle = (tag: string): number | null => {
     const value = nullableNumber(getRaw(tags, tag));
@@ -600,25 +621,18 @@ export function parseCif(text: string): CifEntry {
   const cellVolume =
     providedVolume !== null && providedVolume > 0
       ? providedVolume
-      : cellAlpha !== null && cellBeta !== null && cellGamma !== null
+      : cellAAngstrom !== null && cellBAngstrom !== null && cellCAngstrom !== null && cellAlpha !== null && cellBeta !== null && cellGamma !== null
         ? calculateUnitCellVolume(cellAAngstrom, cellBAngstrom, cellCAngstrom, cellAlpha, cellBeta, cellGamma)
         : null;
 
   const spgRaw = getRaw(tags, '_space_group_name_H-M_alt') ??
     getRaw(tags, '_symmetry_space_group_name_H-M');
-  if (!hasCifValue(spgRaw)) {
-    throw new Error('Missing _space_group_name_H-M_alt');
-  }
-  const space_group = stripQuotes(spgRaw).replace(/\s+/g, '');
-  const sgRaw = getRaw(tags, '_space_group_IT_number') ??
-    getRaw(tags, '_symmetry_Int_Tables_number');
-  const sg_number = hasCifValue(sgRaw)
-    ? Number(stripQuotes(sgRaw))
-    : SAMPLE_SPACE_GROUP_NUMBERS.get(normalizedSpaceGroupSymbol(spgRaw)) ?? Number.NaN;
-  if (!Number.isInteger(sg_number) || sg_number < 1 || sg_number > 230) {
-    throw new Error(hasCifValue(sgRaw)
-      ? 'Invalid _space_group_IT_number'
-      : 'Unresolved space-group number');
+  const space_group = hasCifValue(spgRaw) ? stripQuotes(spgRaw).replace(/\s+/g, '') : '';
+  const sgRaw = getRaw(tags, '_space_group_IT_number') ?? getRaw(tags, '_symmetry_Int_Tables_number');
+  const sg_number = hasCifValue(sgRaw) ? Number(stripQuotes(sgRaw))
+    : space_group ? SAMPLE_SPACE_GROUP_NUMBERS.get(normalizedSpaceGroupSymbol(space_group)) ?? null : null;
+  if (sg_number !== null && (!Number.isInteger(sg_number) || sg_number < 1 || sg_number > 230)) {
+    throw new Error('Invalid _space_group_IT_number');
   }
 
   const reference = buildReference(tags);
@@ -685,4 +699,36 @@ export function parseCif(text: string): CifEntry {
     symmetryOperations,
     atomSiteAnisotropic
   };
+}
+
+// Only these nonstructural measurement limits may have a trailing degree unit repaired.
+const RECOVERABLE_METADATA = new Set(['_cell_measurement_theta_max','_cell_measurement_theta_min',
+  '_diffrn_reflns_theta_max','_diffrn_reflns_theta_min']);
+const NUMERIC_METADATA = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:\(\d+\))?(?:[eE][+-]?\d+)?$/;
+function parseWithRecovery(raw:ReturnType<typeof scanCif>):CifEntry {
+  try { return parseScanned(raw); }
+  catch (originalError) {
+    const affected = [...RECOVERABLE_METADATA].filter(tag => {
+      const value = getClean(raw.tags,tag);
+      return value?.endsWith('°') && NUMERIC_METADATA.test(value.slice(0,-1));
+    });
+    if (!affected.length) throw originalError;
+    const fixedTags = new Map(raw.tags);
+    for (const tag of affected) fixedTags.set(tag,getClean(raw.tags,tag)!.slice(0,-1));
+    // This in-memory token copy is never written to disk or used as a refinement source.
+    const entry = parseScanned({...raw,tags:fixedTags});
+    entry.recoveredMetadata = affected.map(tag => `${tag}: removed trailing degree symbol from numeric metadata`);
+    return entry;
+  }
+}
+export function parseCif(text:string):CifEntry { return parseWithRecovery(scanCif(text)); }
+/** Metadata-only blocks are identified by contents, retaining the original block index. */
+export function parseCifForImport(text:string):CifEntry|null {
+  const raw = scanCif(text);
+  const keys = [...raw.tags.keys()];
+  const structural = keys.some(tag => FORMULA_TAG_PRIORITY.includes(tag as typeof FORMULA_TAG_PRIORITY[number]) ||
+    /^_(?:cell_|space_group_|symmetry_|atom_site_)/.test(tag)) || raw.atomSites.length > 0 || raw.symmetryOperations.length > 0;
+  const metadataOnly = keys.every(tag => /^_(?:audit_|publ_|journal_|citation_|database_|computing_|vrf_)/.test(tag));
+  if (!structural && metadataOnly && (keys.length > 0 || raw.publAuthors.length > 0)) return null;
+  return parseWithRecovery(raw);
 }

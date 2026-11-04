@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { AtomSiteRow, EntryRow, PublAuthorRow } from '../../../shared/types';
+import { hasValidCell, hasValidSites } from '../../../shared/structureEligibility';
 import JSmolViewer from './JSmolViewer';
 import PublicationReference from './PublicationReference';
 
@@ -11,11 +12,15 @@ export default function CompoundInfoPanel({ entry }: Props) {
   const [activeTab, setActiveTab] = useState<'data' | 'structure'>('data');
   const [structureOpened, setStructureOpened] = useState(false);
   function selectTab(tab: 'data' | 'structure') {
+    if(tab === 'structure' && !canVisualize) return;
     setActiveTab(tab);
     if(tab === 'structure') setStructureOpened(true);
   }
+  const [loadedEntryId,setLoadedEntryId]=useState<number|null>(null);
   const [atomSites, setAtomSites] = useState<AtomSiteRow[]>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const canVisualize = loadedEntryId === entry.id && status === 'ready' && hasValidCell(entry) && hasValidSites(atomSites) && !!entry.space_group;
+  useEffect(() => { if(!canVisualize) {setActiveTab('data');setStructureOpened(false);} }, [canVisualize,entry.id]);
   const [authors, setAuthors] = useState<PublAuthorRow[]>([]);
   const [authorStatus, setAuthorStatus] = useState<'loading' | 'ready' | 'error'>('loading');
 
@@ -26,6 +31,7 @@ export default function CompoundInfoPanel({ entry }: Props) {
     window.cifApi.getAtomSites(entry.id).then(
       (sites) => {
         if (!active) return;
+        setLoadedEntryId(entry.id);
         setAtomSites(sites);
         setStatus('ready');
       },
@@ -58,13 +64,13 @@ export default function CompoundInfoPanel({ entry }: Props) {
   }, [entry.id]);
 
   const displayNumber = (value: number | null): string =>
-    value === null ? '' : String(value);
+    value === null ? 'unk' : String(value);
   const metadata = [
     { label: 'Sample', value: entry.sample_type },
     { label: 'Color', value: entry.crystal_colour },
     {
       label: 'Unit-cell volume [Å³]',
-      value: entry.cell_volume === null ? '' : String(Number(entry.cell_volume.toFixed(4)))
+      value: entry.cell_volume === null ? 'unk' : String(Number(entry.cell_volume.toFixed(4)))
     }
   ];
   const publication = [
@@ -88,7 +94,7 @@ export default function CompoundInfoPanel({ entry }: Props) {
           selectTab(next);
           event.currentTarget.querySelector<HTMLButtonElement>(`#compound-tab-${next}`)?.focus();
         }}>
-        {(['data','structure'] as const).map(tab => <button key={tab} id={`compound-tab-${tab}`} type="button" role="tab"
+        {(['data','structure'] as const).map(tab => <button key={tab} id={`compound-tab-${tab}`} type="button" role="tab" disabled={tab==='structure' && !canVisualize}
           aria-selected={activeTab===tab} aria-controls={tab==='data'?'information-pane':'structure-pane'} tabIndex={activeTab===tab?0:-1}
           onClick={()=>selectTab(tab)} className={`px-5 py-1.5 text-sm border-b-2 ${activeTab===tab?'border-[#0067c0] bg-[#dcecf9] text-[#00549d]':'border-transparent hover:bg-[#e2eaf2]'}`}>
           {tab==='data'?'Data':'Structure'}
@@ -108,7 +114,7 @@ export default function CompoundInfoPanel({ entry }: Props) {
                 <th className="w-40 border-b border-r border-[#c8d2dc] bg-[#dfe8f1] px-2 py-1 text-left font-semibold text-[#2f4052]">
                   {field.label}
                 </th>
-                <td className="border-b border-[#d8dee5] bg-white px-2 py-1 font-medium text-[#202020]">{field.value}</td>
+                <td className="border-b border-[#d8dee5] bg-white px-2 py-1 font-medium text-[#202020]">{field.value || 'unk'}</td>
               </tr>
             ))}
           </tbody>
@@ -131,7 +137,7 @@ export default function CompoundInfoPanel({ entry }: Props) {
             <tr>
               {cellParameters.map((field) => (
                 <td key={field.label} className="border-b border-r border-[#d8dee5] bg-[#f8fafc] px-2 py-1 font-medium text-[#202020]">
-                  {field.value}
+                  {field.value || 'unk'}
                 </td>
               ))}
             </tr>
@@ -158,14 +164,14 @@ export default function CompoundInfoPanel({ entry }: Props) {
             ) : status === 'error' ? (
               <tr><td colSpan={7} className="px-3 py-2 text-[#c42b1c]">Could not load atomic sites.</td></tr>
             ) : atomSites.length === 0 ? (
-              <tr><td colSpan={7} className="px-3 py-2 text-text-dim">No atomic-site data available.</td></tr>
+              <tr><td colSpan={7} className="px-3 py-2 text-text-dim">unk — No atomic-site data available.</td></tr>
             ) : (
               atomSites.map((site, index) => (
                 <tr key={site.id} className={index % 2 === 1 ? 'bg-[#f2f6fa]' : 'bg-white'}>
-                  <td className="border-b border-r border-[#eeeeee] px-2 py-1">{site.type_symbol}</td>
-                  <td className="border-b border-r border-[#eeeeee] px-2 py-1">{site.site_label}</td>
+                  <td className="border-b border-r border-[#eeeeee] px-2 py-1">{site.type_symbol ?? 'unk'}</td>
+                  <td className="border-b border-r border-[#eeeeee] px-2 py-1">{site.site_label ?? 'unk'}</td>
                   <td className="border-b border-r border-[#eeeeee] px-2 py-1">
-                    {site.symmetry_multiplicity ?? ''}<span className="italic">{site.wyckoff_symbol ?? ''}</span>
+                    {site.symmetry_multiplicity === null && !site.wyckoff_symbol ? 'unk' : site.symmetry_multiplicity ?? ''}<span className="italic">{site.wyckoff_symbol ?? ''}</span>
                   </td>
                   <td className="border-b border-r border-[#eeeeee] px-2 py-1">{displayNumber(site.fract_x)}</td>
                   <td className="border-b border-r border-[#eeeeee] px-2 py-1">{displayNumber(site.fract_y)}</td>
@@ -184,7 +190,7 @@ export default function CompoundInfoPanel({ entry }: Props) {
                 <th className="w-40 border-b border-r border-[#c8d2dc] bg-[#dfe8f1] px-2 py-1 text-left align-top font-semibold text-[#2f4052]">
                   {field.label}
                 </th>
-                <td className="border-b border-[#d8dee5] bg-white px-2 py-1 font-medium text-[#202020]">{field.value}</td>
+                <td className="border-b border-[#d8dee5] bg-white px-2 py-1 font-medium text-[#202020]">{field.value || 'unk'}</td>
               </tr>
             ))}
             <tr>
@@ -231,7 +237,7 @@ export default function CompoundInfoPanel({ entry }: Props) {
       </section>
       <div id="structure-pane" role="tabpanel" aria-labelledby="compound-tab-structure" hidden={activeTab!=='structure'}
         className="min-h-0 min-w-0 flex-1" style={{display:activeTab==='structure'?'grid':'none'}}>
-        {structureOpened && <JSmolViewer entry={entry} atomSites={atomSites} />}
+        {structureOpened && canVisualize && <JSmolViewer entry={entry} atomSites={atomSites} />}
       </div>
     </div>
   );

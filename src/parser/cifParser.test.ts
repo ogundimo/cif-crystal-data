@@ -384,6 +384,6 @@ describe('parseFormulaMoiety', () => {
       "_chemical_formula_sum                    'Na1 Cl1'",
       "_chemical_formula_moiety                 '2(C8 H20 N1 1+),Mo1 O1 S8 2-'"
     );
-    expect(parseCif(cif).formula).toBe('C16H40Mo1N2O1S8');
+    expect(parseCif(cif.replace(/^_chemical_formula_structural.*$/m, '')).formula).toBe('C16H40Mo1N2O1S8');
   });
 });

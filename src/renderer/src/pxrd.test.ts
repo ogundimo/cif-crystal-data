@@ -4,6 +4,7 @@ import { createPxrdProfile, PXRD_FWHM_TWO_THETA, serializePxrdProfile, simulateP
 
 const entry = {
   id: 1,
+  sg_number: 1, space_group: 'P1',
   cell_a: 0.4,
   cell_b: 0.4,
   cell_c: 0.4,

@@ -1,0 +1,23 @@
+# Minimal regression based on the reported MPDS formula tag; not an original MPDS export.
+data_mpds_k2s
+_pauling_file_chemical_formula K2S
+_pauling_file_entry 12345
+_cell_length_a 7.405
+_cell_length_b 7.405
+_cell_length_c 7.405
+_cell_angle_alpha 90
+_cell_angle_beta 90
+_cell_angle_gamma 90
+_cell_formula_units_Z 4
+_space_group_IT_number 225
+_space_group_name_H-M_alt 'F m -3 m'
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+_atom_site_occupancy
+_atom_site_symmetry_multiplicity
+K1 K 0.25 0.25 0.25 1 8
+S1 S 0 0 0 1 4

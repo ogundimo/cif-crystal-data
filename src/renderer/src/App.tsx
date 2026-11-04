@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import ResultsWorkspace from './components/ResultsWorkspace';
+import ReflectionStatus from './components/ReflectionStatus';
 import QuickSearchDialog from './components/QuickSearchDialog';
 import ImportResultsPanel from './components/ImportResultsPanel';
 import ImportProgressIndicator from './components/ImportProgressIndicator';
@@ -255,6 +256,24 @@ function AppInner() {
     }
   }, [entries.length, loadingMore, searchTotal, showApiError]);
 
+  const loadMatchCandidates = useCallback(async (signal: AbortSignal) => {
+    const requestId = searchRequestId.current, filter = activeFilter.current;
+    const result = [...entries], seen = new Set(entries.map(entry => entry.id));
+    if (!filter) return result;
+    while (result.length < searchTotal) {
+      if (signal.aborted || requestId !== searchRequestId.current) throw new Error('Search changed during Auto Match.');
+      const page = await window.cifApi.searchPage({ filter, offset: result.length, limit: SEARCH_PAGE_SIZE,
+        sortColumn: activeSort.current.column, sortDirection: activeSort.current.direction });
+      if (!page.rows.length || page.total !== searchTotal) throw new Error('Search results changed. Run the search again.');
+      for (const entry of page.rows) {
+        if (seen.has(entry.id)) throw new Error('Search results changed. Run the search again.');
+        seen.add(entry.id); result.push(entry);
+      }
+    }
+    if (signal.aborted || requestId !== searchRequestId.current) throw new Error('Search changed during Auto Match.');
+    return result;
+  }, [entries, searchTotal]);
+
   const sortSearchResults = useCallback(async (column?: SearchSortColumn, direction?: 'asc' | 'desc') => {
     const filter = activeFilter.current;
     if (!filter) return;
@@ -357,6 +376,7 @@ function AppInner() {
       </div>
 
       <ResultsWorkspace
+        searchRevision={searchRequestId.current} loadMatchCandidates={loadMatchCandidates}
         searchOpen={qsOpen}
         searchPanel={<QuickSearchDialog embedded
         open={qsOpen}
@@ -377,12 +397,10 @@ function AppInner() {
       />
 
       <div className="app-status flex gap-2 border-t border-stroke px-2.5 py-1 text-text-dim" role="status">
-        <div className="flex-1 px-2 py-0.5">
-          {searchActive
+        <div className="min-w-0 flex-1 px-2 py-0.5">
+          <ReflectionStatus normal={searchActive
             ? `${entries.length} of ${searchTotal} search results loaded`
-            : databaseEntryCount === null
-              ? 'Loading database...'
-              : `${databaseEntryCount} entries indexed`}
+            : databaseEntryCount === null ? 'Loading database...' : `${databaseEntryCount} entries indexed`} />
         </div>
         <div className="px-2 py-0.5">db: cif-local.db</div>
         <div className="px-2 py-0.5">

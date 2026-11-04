@@ -1,0 +1,40 @@
+const assert=require('node:assert/strict'),{app,BrowserWindow}=require('electron');
+const fs=require('node:fs'),path=require('node:path');
+app.setPath('userData',fs.mkdtempSync(path.join(require('node:os').tmpdir(),'dispersion-ui-')));app.commandLine.appendSwitch('disable-gpu');
+app.whenReady().then(async()=>{
+ const win=new BrowserWindow({show:false,width:1200,height:800,webPreferences:{contextIsolation:true,backgroundThrottling:false}});
+ const js=code=>win.webContents.executeJavaScript(code);
+ const wait=async code=>{const end=Date.now()+15000;while(Date.now()<end){if(await js(code))return;await new Promise(r=>setTimeout(r,30));}throw Error('Timed out: '+code);};
+ await win.loadURL(process.env.CIF_UI_TEST_URL+'?refinement-preparation-error&experimentalId=test&entryIds=11,12&method=rietveld&wavelength=1.5406');
+ await wait(`!!document.querySelector('[role="alert"]')`);
+ await js(`(()=>{
+  window.dispersionRequests=[];window.policyUpdates=[];
+  window.cifApi.startRietxGui=async input=>{
+   window.dispersionRequests.push(input);window.currentDispersion=input.dispersion;
+   if(input.method==='rietveld'&&input.dispersion.mode==='table')return {error:{kind:'dispersion',message:'Rietveld refinement requires special treatment of Eu anomalous scattering at the selected X-ray energy.',details:'Phase 2: forbidden Eu interval; retained dispersion-preflight.log',issues:[{phase:2,phaseName:'Eu phase',element:'Eu',line:1,wavelength:1.5406,energyKeV:8.0478,reason:'Forbidden table interval'}]}};
+   return {url:location.origin+'/ui-test.html',folder:'temporary/valid'};
+  };
+  window.cifApi.setRietxDispersion=async policy=>{if(policy){window.policyUpdates.push(policy);window.currentDispersion=policy;}return {ok:true,policy:window.currentDispersion,warnings:[]};};
+  Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Retry opening refinement').click();
+ })()`);
+ await wait(`document.querySelector('[role="alert"]').textContent.includes('special treatment of Eu')`);
+ assert.equal(await js(`window.dispersionRequests[0].dispersion.mode`),'table');
+ assert.equal(await js(`!!document.querySelector('iframe')`),false);
+ assert.ok(await js(`document.querySelector('[role="alert"]').textContent.includes('8.0478 keV')`));
+ assert.equal(await js(`document.querySelector('details').open`),false);
+ const select=async mode=>{await js(`(()=>{const e=document.querySelector('[aria-label="Anomalous dispersion policy"]');e.value='${mode}';e.dispatchEvent(new Event('change',{bubbles:true}));})()`);await new Promise(r=>setTimeout(r,30));};
+ const retry=()=>js(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Retry opening refinement').click()`);
+ await select('neglect');assert.ok(await js(`document.body.textContent.includes('entire source')`));await retry();
+ await wait(`document.querySelector('[role="alert"]').textContent.includes('Confirm')`);assert.equal(await js(`window.dispersionRequests.length`),1,'no silent neglect without acknowledgement');
+ await select('measured');
+ await js(`(()=>{const e=document.querySelector('[aria-label="Measured dispersion overrides"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(e,'[]');e.dispatchEvent(new Event('input',{bubbles:true}));})()`);await retry();
+ await wait(`document.querySelector('[role="alert"]').textContent.includes('measured')`);assert.equal(await js(`window.dispersionRequests.length`),1,'invalid overrides rejected before launch');
+ await select('neglect');await js(`document.querySelector('[aria-label="Confirm neglecting anomalous dispersion"]').click()`);await retry();
+ await wait(`!!document.querySelector('iframe[title="RietX refinement controls"]')`);
+ assert.equal(await js(`window.dispersionRequests[1].dispersion.mode`),'neglect');
+ assert.equal(await js(`window.dispersionRequests[1].wavelength`),1.5406);
+ assert.deepEqual(await js(`window.dispersionRequests[1].entryIds`),[11,12]);
+ await select('table');await js(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Apply source policy').click()`);
+ await wait(`window.policyUpdates.length===1`);assert.equal(await js(`window.policyUpdates[0].mode`),'table');
+ win.destroy();console.log('PASS dispersion UI: default refusal, phase/energy details, explicit source-wide acknowledgement, invalid overrides rejected, unchanged phases/wavelength, in-session policy update.');app.exit(0);
+}).catch(error=>{console.error(error);app.exit(1);});

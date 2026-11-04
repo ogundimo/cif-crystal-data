@@ -1,0 +1,48 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {app,BrowserWindow}=require('electron');
+const artifacts=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'reflection-status-ui-'));
+app.setPath('userData',artifacts);app.commandLine.appendSwitch('disable-gpu');
+app.on('window-all-closed',()=>{});
+app.whenReady().then(async()=>{
+ for(const dense of [false,true]){
+  const window=new BrowserWindow({show:false,width:1280,height:850,webPreferences:{contextIsolation:true,backgroundThrottling:false}});
+  const js=s=>window.webContents.executeJavaScript(s);
+  const wait=async s=>{const until=Date.now()+20000;while(Date.now()<until){if(await js(s))return;await new Promise(r=>setTimeout(r,50));}throw Error('Timed out: '+s+'; last input: '+JSON.stringify(await js('window.lastReflectionPointer')));};
+  await window.loadURL(process.env.CIF_UI_TEST_URL+(dense?'?reflection-status-dense':''));
+  await wait(`!!document.querySelector('[data-role="pxrd-bragg-hit-target"]')`);
+  await js(`document.querySelector('[role="dialog"]')?.parentElement.remove();`);
+  window.show();window.focus();await new Promise(r=>setTimeout(r,150));
+  await js(`document.addEventListener('pointermove',e=>{window.lastReflectionPointer={x:e.clientX,y:e.clientY,tag:e.target.tagName,role:e.target.getAttribute('data-role')};});`);
+  const normal=await js(`document.querySelector('[data-testid="reflection-status"]').textContent`);
+  const height=await js(`document.querySelector('.app-status').getBoundingClientRect().height`);
+  const ticks=await js(`document.querySelectorAll('[data-role="pxrd-bragg-tick"]').length`);
+  if(dense)assert.ok(ticks>100,'dense fixture has many reflections');else assert.ok(ticks>0);
+  const point=await js(`(()=>{const e=Array.from(document.querySelectorAll('[data-role="pxrd-bragg-hit-target"]')).find(e=>{const r=e.getBoundingClientRect();return r.left>90&&r.right<1100;}),r=e.getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)};})()`);
+  window.webContents.sendInputEvent({type:'mouseMove',...point});
+  await wait(`document.querySelector('[data-testid="reflection-status"]').dataset.reflectionActive==='true'`);
+  const text=await js(`document.querySelector('[data-testid="reflection-status"]').textContent`);
+  assert.match(text,/^Reflection: \([0-9 -]+\) \| 2θ: [0-9.]+° \| d: [0-9.]+ Å \| I: [0-9.]+%/);
+  assert.equal((text.match(/Reflection:/g)||[]).length,1);assert.ok(!text.includes('\n'));
+  assert.equal(await js(`document.querySelectorAll('[role="tooltip"],[data-testid="pxrd-hover-label"]').length`),0);
+  assert.equal(await js(`document.querySelector('.app-status').getBoundingClientRect().height`),height);
+  await js(`(()=>{window.statusMutations=0;window.plotMutations=0;new MutationObserver(records=>window.statusMutations+=records.length).observe(document.querySelector('[data-testid="reflection-status"]'),{subtree:true,characterData:true,childList:true});new MutationObserver(records=>window.plotMutations+=records.length).observe(document.querySelector('[data-testid="pxrd-chart"]'),{subtree:true,attributes:true,characterData:true,childList:true});})()`);
+  const current=await js(`(()=>{const e=Array.from(document.querySelectorAll('[data-role="pxrd-bragg-hit-target"]')).find(e=>{const r=e.getBoundingClientRect();return r.left>90&&r.right<1100;}),r=e.getBoundingClientRect();for(let i=0;i<100;i++)e.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,clientX:${point.x},clientY:${point.y}}));return true;})()`);
+  assert.equal(current,true);await new Promise(r=>setTimeout(r,50));
+  assert.equal(await js('window.plotMutations'),0,'hover never mutates plot DOM');assert.equal(await js('window.statusMutations'),0,'same-reflection moves do not update footer');
+  const screen=await window.webContents.capturePage();fs.writeFileSync(path.join(artifacts,dense?'dense.png':'sparse.png'),screen.toPNG());
+  const blank=await js(`(()=>{const r=document.querySelector('[data-testid="pxrd-chart"] svg').getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+14)};})()`);
+  window.webContents.sendInputEvent({type:'mouseMove',...blank});await wait(`document.querySelector('[data-testid="reflection-status"]').dataset.reflectionActive==='false'`);
+  assert.equal(await js(`document.querySelector('[data-testid="reflection-status"]').textContent`),normal,'empty plot restores original status');
+  const peakPoint=await js(`(()=>{const e=Array.from(document.querySelectorAll('[data-role="pxrd-peak-hit-target"]')).find(e=>{const r=e.getBoundingClientRect();return r.left>90&&r.right<1100&&r.height>10;}),r=e.getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)};})()`);
+  window.webContents.sendInputEvent({type:'mouseMove',...peakPoint});await wait(`document.querySelector('[data-testid="reflection-status"]').dataset.reflectionActive==='true'`);
+  window.webContents.sendInputEvent({type:'mouseMove',x:10,y:10});await wait(`document.querySelector('[data-testid="reflection-status"]').dataset.reflectionActive==='false'`);
+  window.setSize(420,850);await new Promise(r=>setTimeout(r,100));
+  const narrow=await js(`(()=>{const e=document.querySelector('[data-role="pxrd-bragg-hit-target"]'),r=e.getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)};})()`);
+  window.webContents.sendInputEvent({type:'mouseMove',...narrow});
+  await wait(`document.querySelector('[data-testid="reflection-status"]').dataset.reflectionActive==='true'`);
+  const compact=await js(`(()=>{const e=document.querySelector('[data-testid="reflection-status"]'),style=getComputedStyle(e);return {height:document.querySelector('.app-status').getBoundingClientRect().height,nowrap:style.whiteSpace,overflow:style.textOverflow};})()`);
+  assert.equal(compact.height,height);assert.equal(compact.nowrap,'nowrap');assert.equal(compact.overflow,'ellipsis');
+  window.destroy();console.log('PASS '+(dense?'dense':'sparse')+' reflection status: '+ticks+' ticks, native hover, empty-region/leave restoration, stable DOM and compact footer.');
+ }
+ console.log('Visual captures: '+artifacts);app.quit();
+}).catch(error=>{console.error(error);app.exit(1);});

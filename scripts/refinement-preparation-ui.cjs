@@ -1,0 +1,23 @@
+const assert=require('node:assert/strict');
+const {app,BrowserWindow}=require('electron');
+const {mkdtempSync}=require('node:fs');const {tmpdir}=require('node:os');const {join}=require('node:path');
+app.setPath('userData',mkdtempSync(join(tmpdir(),'cif-error-ui-')));
+app.commandLine.appendSwitch('disable-gpu');
+app.whenReady().then(async()=>{
+ const window=new BrowserWindow({show:false,width:1000,height:700,webPreferences:{contextIsolation:true,backgroundThrottling:false}});
+ const js=s=>window.webContents.executeJavaScript(s);
+ const wait=async s=>{const until=Date.now()+10000;while(Date.now()<until){if(await js(s))return;await new Promise(r=>setTimeout(r,50));}throw Error('Timed out: '+s);};
+ await window.loadURL(process.env.CIF_UI_TEST_URL+'?refinement-preparation-error&entryId=7&entryIds=7,12&method=rietveld&experimentalId=test&wavelength=1.5406');
+ await wait(`!!document.querySelector('[role="alert"]')`);
+ const result=await js(`(()=>{const alert=document.querySelector('[role="alert"]');return {message:alert.querySelector('p').textContent,detailsOpen:alert.querySelector('details').open,technicalHidden:!alert.querySelector('pre').checkVisibility(),iframe:!!document.querySelector('iframe')};})()`);
+ assert.match(result.message,/Unable to prepare Phase 2/);assert.match(result.message,/line 89, column 40/);assert.doesNotMatch(result.message,/ValueError|Traceback/);
+ assert.equal(result.detailsOpen,false);assert.equal(result.technicalHidden,true);assert.equal(result.iframe,false);
+ await js(`document.querySelector('summary').click()`);
+ assert.equal(await js(`document.querySelector('details').open`),true);
+ assert.ok((await js(`document.querySelector('pre').textContent`)).includes('phase-2.cif'));
+ await js(`window.cifApi.startRietxGui=async()=>({url:location.origin+'/ui-test.html',folder:'temporary/valid'});void 0;`);
+ await js(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Retry opening refinement').click()`);
+ await wait(`!!document.querySelector('iframe[title="RietX refinement controls"]')`);
+ assert.equal(await js(`!!document.querySelector('[role="alert"]')`),false);
+ window.destroy();console.log('Refinement preparation UI passed: concise phase/location, collapsed details, no partial launch, successful retry.');app.exit(0);
+}).catch(e=>{console.error(e);app.exit(1);});

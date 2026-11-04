@@ -1,0 +1,54 @@
+
+#======================================================================
+# CRYSTAL DATA
+#----------------------------------------------------------------------
+data_VESTA_phase_1
+
+_chemical_name_common                  '4(As Na3 S4)'
+_cell_length_a                         7.014400
+_cell_length_b                         7.014400
+_cell_length_c                         7.109300
+_cell_angle_alpha                      90.000000
+_cell_angle_beta                       90.000000
+_cell_angle_gamma                      90.000000
+_cell_volume                           349.790416
+_space_group_name_H-M_alt              'P -4 21 c'
+_space_group_IT_number                 114
+
+loop_
+_space_group_symop_operation_xyz
+   'x, y, z'
+   '-x, -y, z'
+   'y, -x, -z'
+   '-y, x, -z'
+   '-x+1/2, y+1/2, -z+1/2'
+   'x+1/2, -y+1/2, -z+1/2'
+   '-y+1/2, -x+1/2, z+1/2'
+   'y+1/2, x+1/2, z+1/2'
+
+loop_
+   _atom_site_label
+   _atom_site_occupancy
+   _atom_site_fract_x
+   _atom_site_fract_y
+   _atom_site_fract_z
+   _atom_site_adp_type
+   _atom_site_U_iso_or_equiv
+   _atom_site_type_symbol
+   Na1        1.0     0.000000     0.500000     0.0643(9)   Uani  0.025333 Na
+   Na2        1.0     0.000000     0.000000     0.500000    Uani  0.034000 Na
+   As         1.0     0.000000     0.000000     0.000000    Uani  0.009200 As
+   S4         1.0     0.1949(4)    0.1626(4)    0.1749(4)   Uani  0.013767 S
+
+loop_
+   _atom_site_aniso_label
+   _atom_site_aniso_U_11
+   _atom_site_aniso_U_22
+   _atom_site_aniso_U_33
+   _atom_site_aniso_U_12
+   _atom_site_aniso_U_13
+   _atom_site_aniso_U_23
+   Na1	 0.03200  0.01300  0.03100  0.00400  0.00000  0.00000
+   Na2	 0.04400  0.04400  0.01400  0.00000  0.00000  0.00000
+   As	 0.00880  0.00880  0.01000  0.00000  0.00000  0.00000
+   S4	 0.01430  0.01290  0.01410  0.00020 -0.00480 -0.00240

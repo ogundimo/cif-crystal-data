@@ -11,15 +11,16 @@ import type { EntryRow, SearchSortColumn } from '../../../shared/types';
 import { useLayoutPreference, validColumnWidths } from '../layoutPreferences';
 import { formatFormula } from '../formatFormula';
 import { calculateVirtualRowWindow } from '../virtualRows';
+import { matchTooltip, type MatchResult } from '../autoMatch';
 
 const columnHelper = createColumnHelper<EntryRow>();
 const ROW_HEIGHT = 20;
 const HEADER_HEIGHT = 25;
 const ROW_OVERSCAN = 8;
 
-function formatCellLengthAngstrom(explicit: number | null, legacy: number): string {
-  const value = explicit ?? legacy * 10;
-  return Number.isFinite(value) ? value.toFixed(4) : '';
+function formatCellLengthAngstrom(explicit: number | null, legacy: number | null): string {
+  const value = explicit ?? (legacy === null ? Number.NaN : legacy * 10);
+  return Number.isFinite(value) ? value.toFixed(4) : 'unk';
 }
 
 const columns = [
@@ -51,11 +52,12 @@ const columns = [
     id: 'sg_number',
     header: 'SG number',
     size: 80,
-    cell: (info) => String(info.row.original.sg_number)
+    cell: (info) => info.row.original.sg_number === null ? 'unk' : String(info.row.original.sg_number)
   }),
   columnHelper.accessor('space_group', {
     id: 'space_group',
     header: 'Space Group',
+    cell: info => info.getValue() || 'unk',
     size: 100
   }),
   columnHelper.accessor('reference', {
@@ -72,6 +74,7 @@ const columns = [
 
 export interface EmptyResultsMessage { title: string; description: string; }
 interface Props {
+  matchScores?: Map<number, MatchResult>;
   emptyMessage?: EmptyResultsMessage;
   rows: EntryRow[];
   selectedId?: number | null;
@@ -86,6 +89,7 @@ interface Props {
 
 export default function DataGrid({
   rows,
+  matchScores,
   selectedId = null,
   onSelect,
   emptyMessage = { title: "Run a search", description: "Use Quick search to filter the imported structures." },
@@ -105,9 +109,15 @@ export default function DataGrid({
     ? sortColumn ? [{ id: sortColumn, desc: sortDirection === 'desc' }] : []
     : localSorting;
 
+  const rankedColumns = useMemo(() => !matchScores?.size ? columns : [
+    ...(['rank', 'match', 'raw'] as const).map(key => columnHelper.display({ id:key, header:key === 'rank' ? 'Rank' : key === 'match' ? 'Match' : 'Raw',
+      size:key === 'rank' ? 48 : 66, enableSorting:false,
+      cell:info=>{const result=matchScores.get(info.row.original.id);return result ? <span title={matchTooltip(result)}>{result.ineligible ? 'N/A' : key === 'rank' ? result.rank : `${(result[key]*100).toFixed(1)}%`}</span> : '—';} })),
+    ...columns
+  ], [matchScores]);
   const table = useReactTable({
     data: rows,
-    columns,
+    columns: rankedColumns,
     state: { sorting, columnSizing },
     onSortingChange: (updater) => {
       const next = typeof updater === 'function' ? updater(sorting) : updater;
@@ -230,7 +240,7 @@ export default function DataGrid({
           {virtualWindow.paddingTop > 0 && (
             <tr aria-hidden="true" className="pointer-events-none">
               <td
-                colSpan={columns.length}
+                colSpan={rankedColumns.length}
                 style={{ height: virtualWindow.paddingTop, padding: 0, border: 0 }}
               />
             </tr>
@@ -269,7 +279,7 @@ export default function DataGrid({
           {virtualWindow.paddingBottom > 0 && (
             <tr aria-hidden="true" className="pointer-events-none">
               <td
-                colSpan={columns.length}
+                colSpan={rankedColumns.length}
                 style={{ height: virtualWindow.paddingBottom, padding: 0, border: 0 }}
               />
             </tr>

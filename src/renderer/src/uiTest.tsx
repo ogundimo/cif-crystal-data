@@ -1,5 +1,7 @@
 import React from 'react';
 import App from './App';
+import ReflectionStatus from './components/ReflectionStatus';
+import RietxGuiWindow from './components/RietxGuiWindow';
 import PlotExportWindow from './components/PlotExportWindow';
 import { simulatedPatternsSnapshot } from '../../shared/plot';
 import ReactDOM from 'react-dom/client';
@@ -38,10 +40,15 @@ const gridRows: EntryRow[] = Array.from({ length: 10_000 }, (_, index) => ({
   journal_language: 'English',
   formula_units_z: 1,
   radiation_type: 'X-rays, Cu Ka',
-  radiation_wavelength_angstrom: 1.54056
+  radiation_wavelength_angstrom: 1.54056,
+  ...(new URLSearchParams(location.search).has('reflection-status-dense') && index === 0 ? {
+    cell_a:.71,cell_b:.83,cell_c:.97,cell_a_angstrom:7.1,cell_b_angstrom:8.3,cell_c_angstrom:9.7,
+    cell_angle_alpha:80,cell_angle_beta:90,cell_angle_gamma:110
+  } : {})
 }));
 
 window.cifApi = {
+  setRietxDispersion: async () => ({ok:true}),
   startRietxGui: async () => ({url:'',folder:''}),
   openRietxWorkFolder: async () => undefined,
   rietxGuiPlot: async () => {throw new Error('No GUI session');},
@@ -130,6 +137,7 @@ function UiTestApp() {
       selectedId={selectedId}
       onSelect={(entry) => setSelectedId(entry.id)}
     />
+    <div className="app-status flex gap-2 border-t border-stroke px-2.5 py-1 text-text-dim"><div className="min-w-0 flex-1 px-2 py-0.5"><ReflectionStatus normal="Fixture results loaded" /></div><div className="px-2 py-0.5">Ready</div></div>
     <div className="fixed left-2 top-2">
       <ImportProgressIndicator
         progress={{ processed: 800, total: 1_000, importedCount: 90, skippedCount: 700, failureCount: 10 }}
@@ -154,11 +162,16 @@ if (appRegressionMode) {
     return new Promise<SearchPageResult>((resolve) => regression.pending.push(() => resolve(result)));
   };
 }
+const refinementPreparationMode = new URLSearchParams(location.search).has('refinement-preparation-error');
+if (refinementPreparationMode) {
+  window.cifApi.startRietxGui = async () => ({error:{message:'Unable to prepare Phase 2 for refinement. The generated CIF could not be read by the refinement engine. Location: line 89, column 40.',
+    details:'Phase 2 (entry 12)\nCIF: temporary/phase-2.cif\nValueError: temporary/phase-2.cif:89:40: parse error\nDiagnostic log: temporary/cif-preflight.log',phase:2,entryId:12,line:89,column:40}});
+}
 const exportRegressionMode = new URLSearchParams(location.search).has('export-regression');
 if (exportRegressionMode) {
   window.cifApi.getPlotExport = async () => simulatedPatternsSnapshot(Array.from({length:5},(_,i)=>({label:`Formula ${i+1}`,color:['#0000ff','#16803c','#9333ea','#c76b00','#0891b2'][i],profile:[{twoTheta:5,intensity:0},{twoTheta:20+i*10,intensity:100},{twoTheta:80,intensity:0}]})),{name:'experiment.xy',points:[{twoTheta:5,intensity:10},{twoTheta:45,intensity:70},{twoTheta:80,intensity:20}]});
   window.cifApi.savePlotExport = async (design) => { Object.assign(window,{savedExportDesign:design}); return 'test.svg'; };
 }
-ReactDOM.createRoot(document.getElementById('root')!).render(exportRegressionMode ? <PlotExportWindow /> : appRegressionMode ? <App /> : <UiTestApp />);
+ReactDOM.createRoot(document.getElementById('root')!).render(refinementPreparationMode ? <RietxGuiWindow /> : exportRegressionMode ? <PlotExportWindow /> : appRegressionMode ? <App /> : <UiTestApp />);
 
 

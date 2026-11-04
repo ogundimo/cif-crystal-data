@@ -16,6 +16,9 @@ import threading
 import time
 import traceback
 
+# Embedded Python isolates script directories; explicitly expose sibling bridge helpers.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 FORMAT = 'cif-rietx-checkpoint-1'
 CELL_KEYS = ('a', 'b', 'c', 'alpha', 'beta', 'gamma')
 
@@ -43,6 +46,9 @@ def atomic_json(path, value):
 
 def run(request):
     import numpy as np
+    from rietx_compat import check_runtime
+    check_runtime()
+    from refinement_dispersion import configure_source, preflight, annotate_export
     import rietx as rx
     from rietx.schemas.instrument import BackgroundChebyshev, Geometry
     from rietx.schemas.history import RefinementState, NodeAction
@@ -80,6 +86,8 @@ def run(request):
     else:
         cif_path = Path(str(base) + '.input.cif')
         cif_path.write_text(cif, encoding='utf-8')
+        from refinement_cif import validate_phase
+        validate_phase(cif_path)
         diagnostics = []
         structure = rx.Structure.from_cif(str(cif_path), diagnostics=diagnostics)
         warnings.extend(d.message for d in diagnostics)
@@ -113,6 +121,10 @@ def run(request):
         instrument.background = BackgroundChebyshev.with_terms(terms, vary=False)
         for dst, src in zip(instrument.background.coefficients, old):
             dst.value = src.value
+    policy = configure_source(instrument, settings.get('dispersion'))
+    settings['dispersion'] = policy
+    dispersion_report = preflight(structure, instrument, mode, policy, base.parent)
+    warnings.extend(dispersion_report['warnings'])
     tree = rx.RefinementTree.for_data(data, path=str(base) + '.history.jsonl', package_version=rx.__version__)
     if state:
         state.structure, state.instrument = structure, instrument
@@ -304,6 +316,8 @@ def run(request):
         np.savetxt(str(base) + '.fit.csv', curve, delimiter=',', header='two_theta,observed,calculated,background,difference', comments='')
         rx.write_refinement_cif(result, ref.fitted_structure, ref.fitted_instrument, str(base) + '.refined.cif')
         Path(str(base) + '.report.txt').write_text(str(result), encoding='utf-8')
+        annotate_export(str(base)+'.report.txt', dispersion_report)
+        annotate_export(str(base)+'.refined.cif', dispersion_report)
         warnings += [f'{d.code}: {d.message}' for d in result.diagnostics]
         # Preserve every sample for zooming and scientific exports. The renderer
         # reduces only the preview and restores detail as the user zooms in.
@@ -329,6 +343,8 @@ def run(request):
 if __name__ == '__main__':
     try:
         if sys.argv[1] == '--check':
+            from rietx_compat import check_runtime
+            check_runtime()
             import rietx
             print('RIETX_READY ' + rietx.__version__)
         else:
@@ -336,6 +352,10 @@ if __name__ == '__main__':
             request = json.loads(request_file.read_text(encoding='utf-8-sig'))
             os.chdir(request_file.parent)
             run(request)
-    except Exception:
-        traceback.print_exc()
+    except Exception as error:
+        from refinement_dispersion import DispersionPreparationError
+        if isinstance(error, DispersionPreparationError):
+            print('DISPERSION_PREFLIGHT_ERROR '+json.dumps(error.failure), file=sys.stderr, flush=True)
+        else:
+            traceback.print_exc()
         sys.exit(1)

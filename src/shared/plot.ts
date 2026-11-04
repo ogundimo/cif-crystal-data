@@ -1,3 +1,4 @@
+import { braggStripLayout,selectBraggLabels,BRAGG_STRIP_HEIGHT,BRAGG_PROFILE_GAP,HKL_LABEL_FONT_SIZE,type BraggStripSnapshot } from './bragg';
 import { formulaPhaseNames } from './formulaPhaseNames';
 import { renderLabelText,validLabelFormatting,type LabelScript } from './labelFormatting';
 import type { RefinementFrame } from './refinement';
@@ -8,6 +9,8 @@ export type PlotFormat = 'png' | 'jpg' | 'tiff' | 'svg' | 'pdf' | 'csv';
 export interface CurveStyle { label?: string; labelScripts?:LabelScript[]; color: string; mode: 'line' | 'scatter' | 'ticks'; width: number; size: number; legend: boolean; visible: boolean; }
 export const PLOT_FONTS = ['Arial','Aptos','Calibri','Cambria','Segoe UI','Tahoma','Verdana','Georgia','Times New Roman'] as const;
 export interface PlotDesign {
+  /** Selected calculated phase only; independent of curve intensity axes. */
+  bragg?: BraggStripSnapshot;
   reflectionPhases?: {key:string; name:string}[];
   simulatedCurves?: { key: string; label: string }[];
   simulatedPattern?: boolean;
@@ -49,7 +52,10 @@ export function fullPlotView(frame:RefinementFrame):PlotView {
 }
 export function plotLayout(design:PlotDesign) {
   const width=design.width*96,height=design.height*96;
-  if(design.simulatedPattern)return {width,height,left:design.showYNumbers===false?Math.max(36,24+(design.axisFontSize??design.fontSize)):85,right:width-25,top:design.title?40:22,bottom:height-50,ticks:height-50,diffTop:height-50,diffBottom:height-50};
+  if(design.simulatedPattern){
+    const axisBottom=height-50,band=design.bragg?BRAGG_STRIP_HEIGHT+BRAGG_PROFILE_GAP:0;
+    return {width,height,left:design.showYNumbers===false?Math.max(36,24+(design.axisFontSize??design.fontSize)):85,right:width-25,top:design.title?40:22,bottom:axisBottom-band,ticks:axisBottom,diffTop:axisBottom,diffBottom:axisBottom};
+  }
   const released=design.compactDifference?Math.max(0,(height-50-height*.71)/2):0;
   const phaseCount=design.reflectionPhases?.length??0;
   // Reflection marks are 9 px high: 3 px between rows and 8 px on either side.
@@ -69,6 +75,12 @@ export function validatePlotSnapshot(input:unknown):PlotSnapshot {
   if(p.frame.experimentalProfile!==undefined&&(!Array.isArray(p.frame.experimentalProfile)||p.frame.experimentalProfile.length>200000||p.frame.experimentalProfile.some(r=>!Array.isArray(r)||r.length!==2||r.some(v=>!finite(v,-1e30,1e30)))))throw new Error('Invalid experimental overlay.');
   if(p.phaseColors&&Object.values(p.phaseColors).some(c=>typeof c!=='string'||!/^#[0-9a-f]{6}$/i.test(c)))throw new Error('Invalid phase colors.');
   const d=p.design;
+  if(d.bragg!==undefined){
+    const b=d.bragg;
+    if(!d.simulatedPattern||!b||typeof b.phase!=='string'||b.phase.length>500||!/^#[0-9a-f]{6}$/i.test(b.color)||
+      !Array.isArray(b.reflections)||b.reflections.length>200000||b.reflections.some(r=>!r||typeof r.hkl!=='string'||r.hkl.length>80||!finite(r.twoTheta,-1e10,1e10)||!finite(r.intensity,0,1e30)||(r.d!==null&&!finite(r.d,0,1e30)))||
+      !Array.isArray(b.labels)||b.labels.length>500||b.labels.some(l=>!l||typeof l.text!=='string'||l.text.length>80||!finite(l.twoTheta,-1e10,1e10)||!finite(l.intensity,0,1e30)))throw new Error('Invalid Bragg strip.');
+  }
   if(d.reflectionPhases!==undefined){
     if(!Array.isArray(d.reflectionPhases)||d.reflectionPhases.length>20||new Set(d.reflectionPhases.map(p=>p.key)).size!==d.reflectionPhases.length||d.reflectionPhases.some(phase=>!/^reflection[0-9]+$/.test(phase.key)||typeof phase.name!=='string'||!Object.hasOwn(p.frame.ticks,phase.name)))throw new Error('Invalid reflection phases.');
   }
@@ -126,7 +138,7 @@ export function legendBox(design:PlotDesign) {
   const height=keys.length*(font+7)+12;
   // Keep the label block inside the enclosing axes, including a clear inset.
   const inset=6;
-  return {x:Math.max(l.left+inset,Math.min(design.legend.x*l.width,l.right-width-inset)),y:Math.max(l.top+inset,Math.min(design.legend.y*l.height,l.diffBottom-height-inset)),width,height,keys};
+  return {x:Math.max(l.left+inset,Math.min(design.legend.x*l.width,l.right-width-inset)),y:Math.max(l.top+inset,Math.min(design.legend.y*l.height,(design.bragg?l.bottom:l.diffBottom)-height-inset)),width,height,keys};
 }
 export function renderPlotSvg({frame,design,view}:PlotSnapshot, preview=false):string {
   const l=plotLayout(design),font=design.fontSize;
@@ -160,6 +172,19 @@ export function renderPlotSvg({frame,design,view}:PlotSnapshot, preview=false):s
     else if(s.mode==='ticks')svg+=pts.map(p=>line(p[0],p[1]-4,p[0],p[1]+5,s.color,s.width)).join('');
     else svg+=`<path d="${pts.map((p,i)=>`${i?'L':'M'}${f(p[0])},${f(p[1])}`).join(' ')}" fill="none" stroke="${s.color}" stroke-width="${s.width}"/>`;
     if(preview&&s.mode==='line')svg+=`<path d="${pts.map((p,i)=>`${i?'L':'M'}${f(p[0])},${f(p[1])}`).join(' ')}" fill="none" stroke="transparent" stroke-width="8" pointer-events="stroke"/>`;
+    svg+='</g>';
+  }
+  if(design.simulatedPattern&&design.bragg){
+    const b=design.bragg,strip=braggStripLayout(l.diffBottom);
+    svg+=`<g data-role="pxrd-bragg-strip"><rect x="${l.left}" y="${strip.top}" width="${l.right-l.left}" height="${BRAGG_STRIP_HEIGHT}" fill="#f4f7f9"/>`;
+    svg+=text(l.left-5,strip.tickBottom,'Bragg','end',`font-size="9" fill="${b.color}"`);
+    for(const reflection of b.reflections)if(reflection.twoTheta>=view.x[0]&&reflection.twoTheta<=view.x[1]){
+      svg+=`<g data-role="pxrd-bragg-tick" data-hkl="${escape(reflection.hkl)}"><title>${escape(reflection.hkl)}; 2θ ${f(reflection.twoTheta)}°</title>${line(x(reflection.twoTheta),strip.tickTop,x(reflection.twoTheta),strip.tickBottom,b.color,1)}</g>`;
+    }
+    // Preserve the on-screen candidate set; smaller export dimensions may hide collisions, never add labels.
+    for(const label of selectBraggLabels(b.labels,view.x,{left:l.left,right:l.right,labelY:strip.labelY},0)){
+      svg+=text(label.x,label.y,label.text,'middle',`data-role="pxrd-hkl-label" font-family="Arial" font-size="${HKL_LABEL_FONT_SIZE}" fill="${b.color}"`);
+    }
     svg+='</g>';
   }
   if(design.enclosePlot)svg+=`<rect data-plot-border="true" x="${l.left}" y="${l.top}" width="${l.right-l.left}" height="${l.diffBottom-l.top}" fill="none" stroke="#111" stroke-width="1.2"/>`;

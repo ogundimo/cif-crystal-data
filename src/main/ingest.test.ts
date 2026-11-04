@@ -85,7 +85,7 @@ describe('importCifFolder batching', () => {
       const result = importCifFolder(directory, {
         writeBatch: (items) => { written.push(...items); return []; }
       });
-      expect(result).toEqual({ importedCount: 2, skippedCount: 0, failures: [], total: 1 });
+      expect(result).toEqual({ importedCount: 1, skippedCount: 0, failures: [], total: 1, details: {importedEntries:2,incompleteRecords:0,skippedMetadataBlocks:0,metadataOnlyFiles:0,recoveredFiles:0,failedFiles:0,warnings:[]} });
       expect(written.map((item) => item.sourceFilename)).toEqual([
         'combined.cif#1-first',
         'combined.cif#2-second'

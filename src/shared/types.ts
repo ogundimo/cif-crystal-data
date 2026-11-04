@@ -4,9 +4,9 @@ export interface EntryRow {
   id: number;
   source_filename: string;
   formula: string;
-  cell_a: number;
-  cell_b: number;
-  cell_c: number;
+  cell_a: number | null;
+  cell_b: number | null;
+  cell_c: number | null;
   cell_a_angstrom: number | null;
   cell_b_angstrom: number | null;
   cell_c_angstrom: number | null;
@@ -14,7 +14,7 @@ export interface EntryRow {
   cell_angle_beta: number | null;
   cell_angle_gamma: number | null;
   cell_volume: number | null;
-  sg_number: number;
+  sg_number: number | null;
   space_group: string;
   reference: string;
   level_struct_studies: string;
@@ -95,7 +95,17 @@ export interface ImportFailure {
   reason: string;
 }
 
+export interface ImportDetails {
+  importedEntries: number;
+  incompleteRecords: number;
+  skippedMetadataBlocks: number;
+  metadataOnlyFiles: number;
+  recoveredFiles: number;
+  failedFiles: number;
+  warnings: ImportFailure[];
+}
 export interface ImportResult {
+  details?: ImportDetails;
   importedCount: number;
   skippedCount: number;
   failures: ImportFailure[];
@@ -220,7 +230,8 @@ export interface CifApi {
   getPlotExport: () => Promise<import('./plot').PlotSnapshot>;
   savePlotExport: (design: import('./plot').PlotDesign, view: import('./plot').PlotView) => Promise<string | null>;
   openManual: () => Promise<void>;
-  startRietxGui: (input: {entryIds:number[]; experimentalId:string; method:RefinementMethod; wavelength:number}) => Promise<{url:string;folder:string}>;
+  startRietxGui: (input: {entryIds:number[]; experimentalId:string; method:RefinementMethod; wavelength:number; dispersion?:import('./dispersion').DispersionPolicy}) => Promise<import('./refinementPreparation').RietxGuiStartupResult>;
+  setRietxDispersion: (policy?:import('./dispersion').DispersionPolicy) => Promise<import('./dispersion').DispersionUpdateResult>;
   openRietxWorkFolder: () => Promise<void>;
   rietxGuiPlot: () => Promise<import('./plot').PlotSnapshot>;
   openRefinementWindow: (entryId: number, method: RefinementMethod, experimentalId?: string, wavelength?: number, entryIds?: number[]) => Promise<void>;

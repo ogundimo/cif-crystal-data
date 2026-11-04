@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3';
-import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { join, isAbsolute } from 'node:path';
 import { existsSync } from 'node:fs';
 import type { CifEntry } from '../parser/cifParser';
 import type {
@@ -42,6 +43,7 @@ export interface EntryWriteFailure {
 }
 
 export interface EntryWriter {
+  resolveSourceFilename?: (sourcePath:string, preferred:string, blockIndex:number) => string;
   writeBatch: (items: EntryWriteItem[]) => EntryWriteFailure[];
   isUnchanged?: (file: FileFingerprint) => boolean;
   removeStaleSourceEntries?: (sourcePath: string, activeSourceFilenames: string[]) => void;
@@ -80,6 +82,9 @@ export function getDb(): Database.Database {
 /** Prepare one reusable writer whose batches commit once while each file remains atomic. */
 export function createEntryWriter(database: Database.Database = getDb()): EntryWriter {
   const selectEntry = database.prepare('SELECT id FROM entries WHERE source_filename = ?');
+  const sourceBlock = database.prepare('SELECT source_filename FROM imported_files WHERE source_path = ? AND data_block_index = ?');
+  const sourceOwner = database.prepare('SELECT source_path FROM imported_files WHERE source_filename = ?');
+  const reserved = new Map<string,string>();
   const updateEntry = database.prepare(
     `UPDATE entries SET formula = ?, cell_a = ?, cell_b = ?, cell_c = ?, cell_angle_alpha = ?,
      cell_angle_beta = ?, cell_angle_gamma = ?, cell_volume = ?, sg_number = ?,
@@ -300,6 +305,16 @@ export function createEntryWriter(database: Database.Database = getDb()): EntryW
 
   return {
     writeBatch: writeBatchTransaction,
+    resolveSourceFilename: (sourcePath,preferred,blockIndex) => {
+      const existing = sourceBlock.get(sourcePath,blockIndex) as {source_filename:string}|undefined;
+      if(existing) return existing.source_filename;
+      const owner = reserved.get(preferred) ?? (sourceOwner.get(preferred) as {source_path:string}|undefined)?.source_path;
+      // Older writers stored a relative filename/placeholder instead of an absolute source path.
+      // Reattach those legacy rows by name, retaining their ID; distinct real paths remain separate.
+      const name = owner && isAbsolute(owner) && owner !== sourcePath ? `${preferred} [${createHash('sha256').update(sourcePath).digest('hex').slice(0,12)}]` : preferred;
+      reserved.set(name,sourcePath);
+      return name;
+    },
     isUnchanged: (file) => Boolean(selectFingerprint.get(file.path, file.mtimeMs, file.size)),
     removeStaleSourceEntries: database.transaction((sourcePath: string, activeSourceFilenames: string[]) => {
       const active = new Set(activeSourceFilenames);
@@ -358,7 +373,7 @@ export function getPublAuthors(
 
 export interface CifExportSource {
   formula: string;
-  sg_number: number;
+  sg_number: number | null;
   source_path: string | null;
   data_block_index: number;
 }

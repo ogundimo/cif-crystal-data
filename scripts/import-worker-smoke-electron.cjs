@@ -267,22 +267,26 @@ async function run() {
     const multiPath = join(multiInput, 'multi.cif');
     writeFileSync(multiPath, `${goodBlock}\n${badBlock}`);
     const partialWrite = await runWorker(workerUrl, multiInput, userDataPath);
-    assert.equal(partialWrite.result.importedCount, 1);
+    assert.equal(partialWrite.result.importedCount, 0);
+    assert.equal(partialWrite.result.details.importedEntries, 1);
+    assert.equal(partialWrite.result.details.failedFiles, 1);
     assert.equal(partialWrite.result.failures.length, 1);
     database = new Database(databasePath);
     database.exec('DROP TRIGGER fail_na_element');
     database.close();
     const retry = await runWorker(workerUrl, multiInput, userDataPath);
     assert.equal(retry.result.skippedCount, 0, 'partial write must not mark the whole file complete');
-    assert.equal(retry.result.importedCount, 2);
+    assert.equal(retry.result.importedCount, 1);
+    assert.equal(retry.result.details.importedEntries, 2);
     assert.equal((await runWorker(workerUrl, multiInput, userDataPath)).result.skippedCount, 1);
 
     writeFileSync(multiPath, `${goodBlock.replace('data_good', 'data_new')}\ndata_invalid\n_cell_length_a 1\n`);
     const partialParse = await runWorker(workerUrl, multiInput, userDataPath);
-    assert.equal(partialParse.result.importedCount, 1);
+    assert.equal(partialParse.result.importedCount, 0);
+    assert.equal(partialParse.result.details.importedEntries, 1);
     assert.equal(partialParse.result.failures.length, 1);
     database = new Database(databasePath);
-    const source = database.prepare("SELECT * FROM imported_files WHERE source_filename = 'multi.cif#1-new'").get();
+    const source = database.prepare("SELECT * FROM imported_files WHERE source_filename = 'multi.cif#1-good'").get();
     assert.equal(source.source_path, multiPath, 'valid blocks retain viewer/export paths after a sibling parse failure');
     assert.equal(source.data_block_index, 0);
     assert.equal(source.source_mtime_ms, -1);
@@ -293,7 +297,7 @@ async function run() {
     mkdirSync(emptyInput);
     await runWorker(workerUrl, emptyInput, userDataPath);
     database = new Database(databasePath);
-    assert.equal(database.prepare("SELECT source_path FROM imported_files WHERE source_filename = 'multi.cif#1-new'").get().source_path, multiPath,
+    assert.equal(database.prepare("SELECT source_path FROM imported_files WHERE source_filename = 'multi.cif#1-good'").get().source_path, multiPath,
       'migration must preserve source paths outside the folder being refreshed');
     database.close();
     assert.equal((await runWorker(workerUrl, multiInput, userDataPath)).result.skippedCount, 0);

@@ -14,3 +14,5 @@ describe('CIF export filename', () => {
     expect(sanitizeFilenamePart('Fe/O:* ')).toBe('Fe_O__');
   });
 });
+
+it('uses unk in export filenames when the imported space group is absent',()=>{expect(buildCifExportFilename('Ag1S2Sb1',null)).toBe('Ag1S2Sb1_unk.cif');});

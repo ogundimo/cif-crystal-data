@@ -4,6 +4,8 @@ import { refinementPython } from './refinement-runtime.mjs';
 const root = '.tools/rietx-runtime';
 const python = refinementPython(root);
 if (!existsSync(python) || !existsSync(`${root}/LICENSE-rietx.txt`) || !existsSync(`${root}/rietx-version.txt`) || readFileSync(`${root}/rietx-version.txt`, 'utf8').trim() !== '41c5f64ed88070a7acbd1bab1c074478c88df9f3') throw new Error('Run npm run setup:refinement before packaging.');
+const patch = spawnSync(python, ['-s', 'engine/rietx_compat.py', '--patch'], {stdio:'inherit',windowsHide:true});
+if(patch.status !== 0) process.exit(patch.status ?? 1);
 const check = spawnSync(python, ['-s', 'engine/refinement.py', '--check'], { stdio: 'inherit', windowsHide: true });
 if (check.status !== 0) process.exit(check.status ?? 1);
 const converter = spawnSync(python, ['-s', 'engine/convert_pxrd.py', '--check'], { stdio: 'inherit', windowsHide: true });
