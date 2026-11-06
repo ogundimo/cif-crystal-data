@@ -17,7 +17,7 @@ from rietx.schemas.instrument import EmissionLine
 from rietx.crystallography.dispersion import dispersion, edges, near_edge
 from rietx.crystallography.attenuation import _HC_EV_ANGSTROM
 from rietx.model.forward import compile_model
-from rietx_compat import check_runtime, OLD, NEW
+from rietx_compat import check_runtime, OLD, NEW, RESOLVE, RESOLVE_NEW, GUARD, GUARD_NEW
 from refinement_dispersion import (configure_source, preflight, validate_policy, annotate_export,
     install_session, DispersionPreparationError, KEY)
 
@@ -73,6 +73,7 @@ class DispersionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'absorption edge of Eu'):compile_model(s,i,self.flat,mode='rietveld')
         with self.assertRaises(DispersionPreparationError) as caught:preflight(s,i,'rietveld',folder=self.folder)
         f=caught.exception.failure;self.assertEqual(f['issues'][0]['element'],'Eu');self.assertAlmostEqual(f['issues'][0]['energyKeV'],8.0478,places=4)
+        self.assertTrue(f['calculatedEligible'])
         self.assertNotIn('Traceback',f['message']);self.assertIsNotNone(i.source.dispersion)
     def test_actual_eu_structure_regression(self):
         path=Path(__file__).with_name('fixtures')/'eu3bsi7-canonical.cif'
@@ -133,11 +134,74 @@ class DispersionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'explicitly selected'):preflight(self.structure(),i,'rietveld')
     def test_unaffected_rietveld_numbers_are_bit_identical_to_unpatched_compiler(self):
         forward=importlib.import_module('rietx.model.forward');refine=importlib.import_module('rietx.refine')
-        source=inspect.getsource(forward.compile_model).replace(NEW,OLD)
+        source=inspect.getsource(forward.compile_model).replace(NEW,OLD).replace(RESOLVE_NEW,RESOLVE).replace(GUARD_NEW,GUARD)
         namespace=dict(forward.__dict__);exec(compile(source,'<unpatched-rietx-reference>','exec'),namespace)
         s,i=self.structure('Fe'),self.instrument();actual=rx.Refinement(s,i).predict(self.x)
         with patch.object(refine,'compile_model',namespace['compile_model']):expected=rx.Refinement(s,i).predict(self.x)
         np.testing.assert_array_equal(actual,expected)
+    def test_calculated_atomic_factors_and_fixed_line_guard(self):
+        import gemmi
+        from rietx.crystallography.dispersion import resolve_calculated
+        values=[resolve_calculated(['Eu3+'],(wave,))['Eu3+'] for wave in (1.5406,1.5444)]
+        np.testing.assert_allclose(values,[-8.92448294+11.27129329j,-8.05673083+11.31772207j],atol=1e-7,rtol=0)
+        np.testing.assert_allclose([v.real for v in values],[-8.98129533,-8.11351666],atol=.057)
+        np.testing.assert_allclose([v.imag for v in values],[11.27108137,11.31751251],atol=.00022)
+        below,above=[resolve_calculated(['Eu'],(gemmi.hc/energy,))['Eu'] for energy in (8051.99,8052.01)]
+        self.assertGreater(above.imag-below.imag,1.7)
+        with self.assertRaisesRegex(ValueError,'does not support'):
+            resolve_calculated(['H'],(1.5406,))
+        i=self.instrument();pol=configure_source(i,{'mode':'calculated'});s=self.structure()
+        with self.assertRaisesRegex(ValueError,'Fix the wavelength'):
+            compile_model(s,i,self.flat,moving_paths={'instrument.source.lines.0.wavelength'})
+        for second in (1.5444,1.5406):
+            i.source.lines[:]=[i.source.lines[0],EmissionLine(wavelength=second,weight={'value':.5})]
+            with self.assertRaisesRegex(ValueError,'exactly one'):
+                preflight(s,i,'rietveld',pol)
+            with self.assertRaisesRegex(ValueError,'exactly one'):
+                compile_model(s,i,self.flat)
+        configure_source(i)
+        with self.assertRaises(DispersionPreparationError) as caught:
+            preflight(s,i,'rietveld')
+        self.assertFalse(caught.exception.failure['calculatedEligible'])
+
+    def test_calculated_multiphase_jacobian_and_recompile(self):
+        from rietx.optimize.least_squares import _make_jacobian, _make_residual
+        from rietx.params.vector import ParameterTable
+        from rietx.crystallography.dispersion import resolve_calculated
+        s=rx.Structure(phases=[self.structure('Eu').phases[0],self.structure('Fe').phases[0]])
+        i=self.instrument();pol=configure_source(i,{'mode':'calculated'})
+        ref=rx.Refinement(s,i);ref.set_vary('*',False)
+        ref.set_vary('phases.*.scale',True);ref.set_vary('instrument.profile.w',True)
+        table=ParameterTable(s,i)
+        model=compile_model(s,i,self.flat,moving_paths=set(table.moving_paths))
+        expected=resolve_calculated(['Eu','Fe'],(1.5406,))
+        for compiled,label in zip(model.phases,expected):
+            np.testing.assert_array_equal(compiled.sites.f_anom,[expected[label]])
+        jac,res=_make_jacobian(model,table),_make_residual(model,table)
+        theta=table.x0()
+        for col in range(len(theta)):
+            step=np.zeros_like(theta);step[col]=1e-6
+            np.testing.assert_allclose(jac(theta)[:,col],(res(theta+step)-res(theta-step))/2e-6,rtol=2e-4,atol=2e-5)
+        report=preflight(s,i,'rietveld',pol,self.folder)
+        self.assertEqual(set(report['calculation']['factors']),{'Eu','Fe'})
+        self.assertEqual(report['calculation']['library'],'Gemmi')
+        pattern=self.folder/'calculated.xy'
+        np.savetxt(pattern,np.column_stack((self.x,np.full(len(self.x),10.))))
+        project=Project.create(self.folder/'calculated.rex',pattern=pattern,structure=s,instrument=i,
+                               mode='rietveld',ui={KEY:{'current':report,'history':[report]}})
+        reopened=Project.open(project.path)
+        self.assertEqual(reopened.doc.ui[KEY]['current'],report)
+        self.assertEqual(reopened.refinement.instrument.source.dispersion.table,'gemmi_cromer_liberman')
+        target=self.folder/'fit.txt';target.write_text('fit report')
+        annotate_export(target,report)
+        self.assertEqual(json.loads(target.with_name('fit.txt.dispersion.json').read_text(encoding='utf-8')),report)
+        restored=type(i).model_validate_json(i.model_dump_json())
+        restored.source.lines[0].wavelength.value=.7107
+        updated=compile_model(s,restored,self.flat)
+        self.assertNotEqual(updated.phases[0].sites.f_anom[0],model.phases[0].sites.f_anom[0])
+        configure_source(restored,{'mode':'neglect'})
+        self.assertIsNone(compile_model(s,restored,self.flat).phases[0].sites.f_anom)
+
     def test_saved_project_history_and_exports_preserve_policy(self):
         from rietx.gui import server
         i=self.instrument();pol=configure_source(i,self.measured());s=self.structure()
@@ -171,7 +235,8 @@ class DispersionTests(unittest.TestCase):
         script=Path(__file__).with_name('gui_bridge.py')
         text=(Path(__file__).with_name('fixtures')/'eu3bsi7-canonical.cif').read_text()
         cases=[('rietveld',{'mode':'table'},False),('lebail',{'mode':'table'},True),
-               ('pawley',{'mode':'table'},True),('rietveld',{'mode':'neglect'},True),('rietveld',self.measured(),True)]
+               ('pawley',{'mode':'table'},True),('rietveld',{'mode':'neglect'},True),('rietveld',self.measured(),True),
+               ('rietveld',{'mode':'calculated'},True)]
         for index,(mode,policy,success) in enumerate(cases):
             with self.subTest(mode=mode,policy=policy['mode']):
                 folder=self.folder/str(index);folder.mkdir()

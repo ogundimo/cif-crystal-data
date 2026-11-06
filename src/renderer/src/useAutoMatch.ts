@@ -5,11 +5,13 @@ import type { PxrdPeak, PxrdProfilePoint } from './pxrd';
 import type { SimulatedPatternsState } from './useSimulatedPatterns';
 interface Ranking { key:string; rows:EntryRow[]; results:MatchResult[]; stats:MatchStats }
 export function useAutoMatch(rows:EntryRow[],total:number,state:SimulatedPatternsState,revision:number,
-  loadCandidates?: (signal:AbortSignal)=>Promise<EntryRow[]>) {
+  loadCandidates?: (signal:AbortSignal)=>Promise<EntryRow[]>, automatic=false) {
   const [datasetId,setDatasetId]=useState('');
   const dataset=state.experiments.find(p=>p.id===datasetId) ?? state.experiments[0];
-  const key=useMemo(()=>matchSessionKey(rows,total,[dataset?.id,dataset?.points],state.wavelength,state.fwhm,revision),
-    [rows,total,dataset,state.wavelength,state.fwhm,revision]);
+  // In automatic mode the completed search revision identifies the result set.
+  // Loading another page of that same search must not cancel the worker.
+  const key=useMemo(()=>matchSessionKey(automatic&&loadCandidates ? [] : rows,total,[dataset?.id,dataset?.points],state.wavelength,state.fwhm,revision),
+    [rows,total,dataset,state.wavelength,state.fwhm,revision,automatic,loadCandidates]);
   const currentKey=useRef(key);currentKey.current=key;
   const [ranking,setRanking]=useState<Ranking>();
   const [progress,setProgress]=useState<{key:string;text:string}>();
@@ -20,13 +22,13 @@ export function useAutoMatch(rows:EntryRow[],total:number,state:SimulatedPattern
   const processed=useRef(new WeakMap<PxrdProfilePoint[],ProcessedExperimental>());
   function cancel() { generation.current++;abort.current?.abort();worker.current?.terminate();worker.current=undefined;setProgress(undefined); }
   useEffect(()=>{ cancel();return ()=>{generation.current++;abort.current?.abort();worker.current?.terminate();}; },[key]);
-  useEffect(()=>{state.reflectionCache.clear();},[rows,revision,state.reflectionCache]);
+  useEffect(()=>{state.reflectionCache.clear();},[revision,state.reflectionCache]);
   async function start() {
     if(!dataset || !rows.length) return;
     cancel();const token=++generation.current,runKey=key;
     const controller=new AbortController();abort.current=controller;
     const valid=()=>generation.current===token && currentKey.current===runKey && !controller.signal.aborted;
-    setError(undefined);setProgress({key:runKey,text:'Loading search candidates…'});
+    setRanking(undefined);setError(undefined);setProgress({key:runKey,text:'Loading search candidates…'});
     try {
       const all=loadCandidates ? await loadCandidates(controller.signal) : rows;
       if(!valid()) return;
@@ -37,7 +39,7 @@ export function useAutoMatch(rows:EntryRow[],total:number,state:SimulatedPattern
       instance.onerror=event=>{if(valid()){setError({key:runKey,text:event.message||'Auto Match worker failed.'});cancel();}};
       instance.onmessage=(event:MessageEvent<
         {type:'reflections';id:number;peaks:PxrdPeak[];error?:string} |
-        {type:'done';results:MatchResult[];stats:MatchStats;processed:ProcessedExperimental} |
+        {type:'done';results:MatchResult[];stats:MatchStats;processed:ProcessedExperimental;best?:{id:number;peaks:PxrdPeak[]}} |
         {type:'error';message:string}
       >)=>{
         if(!valid()) return;
@@ -46,6 +48,11 @@ export function useAutoMatch(rows:EntryRow[],total:number,state:SimulatedPattern
           const entry=entriesById.get(data.id),input=inputs.get(data.id);
           if(entry&&input&&!data.error) state.reflectionCache.remember(entry,input,state.wavelength,data.peaks);
         } else if(data.type==='done') {
+          // The best entry can be older than the bounded reflection cache.
+          if(data.best){
+            const entry=entriesById.get(data.best.id),input=inputs.get(data.best.id);
+            if(entry&&input)state.reflectionCache.remember(entry,input,state.wavelength,data.best.peaks);
+          }
           processed.current.set(dataset.points,data.processed);
           setRanking({key:runKey,rows:all,results:data.results,stats:data.stats});
           setProgress(undefined);instance.terminate();worker.current=undefined;
@@ -74,6 +81,9 @@ export function useAutoMatch(rows:EntryRow[],total:number,state:SimulatedPattern
       instance.postMessage({type:'rank',points:dataset.points,processed:processed.current.get(dataset.points),fwhm:state.fwhm});
     } catch(e) {if(valid()){setError({key:runKey,text:e instanceof Error?e.message:String(e)});cancel();}}
   }
+  useEffect(()=>{
+    if(automatic && dataset && total>0)void start();
+  },[automatic,key]);
   const active=ranking?.key===key ? ranking : undefined;
   const scores=useMemo(()=>new Map(active?.results.map(result=>[result.id,result])),[active]);
   const rankedRows=useMemo(()=>active ? [...active.rows].sort((a,b)=>!!scores.get(a.id)!.ineligible !== !!scores.get(b.id)!.ineligible ? (scores.get(a.id)!.ineligible ? 1 : -1) : scores.get(a.id)!.rank-scores.get(b.id)!.rank) : rows,[active,scores,rows]);

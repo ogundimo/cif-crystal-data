@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 app.commandLine.appendSwitch('disable-gpu');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 app.whenReady().then(async () => {
-  const win = new BrowserWindow({ show: false, width: 1500, height: 950, webPreferences: { contextIsolation: false } });
+  const win = new BrowserWindow({ show: false, width: 1500, height: 950, webPreferences: { contextIsolation: false, backgroundThrottling: false } });
   const js = code => win.webContents.executeJavaScript(code);
   const wait = async code => { for (let i = 0; i < 200; i++) { if (await js(code)) return; await pause(50); } throw Error(code); };
   await win.loadURL(process.env.CIF_UI_TEST_URL);
@@ -19,6 +19,8 @@ app.whenReady().then(async () => {
   assert.deepEqual(await js('window.exportSnapshot.view.y'),[0,110]);
   assert.ok(await js(`document.querySelector('${svg}').textContent.includes('Normalized Intensity')`));
   const curves = () => js(`Array.from(document.querySelectorAll('[data-role="pxrd-profile"],[data-role="pxrd-experimental-profile"]')).map(p=>p.getAttribute('d'))`);
+  win.show(); win.focus();
+  await wait("document.querySelector('[data-testid=pxrd-chart] svg').width.baseVal.value > 220");
   const original = await curves();
   const offset = original;
   const xs = path => [...path.matchAll(/[ML]([\d.-]+),/g)].map(m => m[1]);
@@ -71,9 +73,9 @@ app.whenReady().then(async () => {
   console.log('PASS: compact wavelength dropdown applies selection to simulation.');
   await js(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='fwhm').click();void 0`);
   await wait(`!!document.querySelector('[data-testid="pxrd-fwhm-input"]')`);
-  assert.equal(await js(`document.querySelector('[data-testid="pxrd-fwhm-input"]').value`),'0.01');
+  assert.equal(await js(`document.querySelector('[data-testid="pxrd-fwhm-input"]').value`),'0.010');
   const enterFwhm = value => js(`(()=>{const e=document.querySelector('[data-testid="pxrd-fwhm-input"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'${value}');e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
-  for (const invalid of [0.001,1.1]) {
+  for (const invalid of [0, -1, 0.0001, 1.1]) {
     await enterFwhm(invalid); await pause(50);
     assert.equal(await js(`document.querySelector('[data-testid="pxrd-fwhm-input"]').checkValidity()`),false);
   }
@@ -82,7 +84,7 @@ app.whenReady().then(async () => {
   await pause(150);
   assert.equal(await js(`!!document.querySelector('[aria-label="Set fwhm"]')`),false);
   assert.notEqual((await curves())[0],afterWavelength[0]);
-  console.log('PASS: fwhm defaults to 0.01, rejects values outside 0.01–1, and applies valid input.');
+  console.log('PASS: fwhm defaults to 0.01, rejects values outside 0.001–1, and applies valid input.');
   console.log('PASS: shared rectangle/wheel zoom, double-click reset, direct left-drag curve movement with fixed peak angles, no grid lines.');
   await js(`window.extraImportCount=0;window.cifApi.importExperimental=async()=>{const n=++window.extraImportCount;return {id:'extra-'+n,fileName:'extra-'+n+'.xy',points:[{twoTheta:5,intensity:2},{twoTheta:30,intensity:100},{twoTheta:80,intensity:1}]}};void 0`);
   for(let i=0;i<4;i++) {

@@ -2,10 +2,13 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import WavelengthMenu from './WavelengthMenu';
 import FwhmInput from './FwhmInput';
-import QuickMatchControls from './QuickMatchControls';
-import { quickMatchPattern, updatePhaseQuickMatch } from '../quickMatch';
-import { BRAGG_COLOR,BRAGG_STRIP_HEIGHT,BRAGG_PROFILE_GAP,braggStripLayout } from '../../../shared/bragg';
-import { annotatePeaks, HKL_DEFAULT_VISIBLE, layoutHklLabels } from '../hklAnnotations';
+import HklMenu from './HklMenu';
+import VirtualStructureEditor, {type EditorGeometry} from './VirtualStructureEditor';
+import { applyVirtualToPhase,refinementPhaseIds,virtualWithPeaks,type PreparedVirtualStructure } from '../virtualStructure';
+import { quickMatchPattern, resetQuickMatch,updatePhaseQuickMatch } from '../quickMatch';
+import { BRAGG_COLOR,BRAGG_STRIP_HEIGHT,BRAGG_PROFILE_GAP,braggStripLayout,HKL_HIGHLIGHT_COLOR,selectedHklLabel,visibleHklLabels,formatHkl } from '../../../shared/bragg';
+import { annotatePeaks } from '../hklAnnotations';
+import { reflectionOptions,selectedReflection } from '../reflectionNavigator';
 import { simulatedPatternsSnapshot } from '../../../shared/plot';
 import { findReflectionHit,indexReflections,reflectionStatusStore,REFLECTION_HOVER_TOLERANCE_PX } from '../reflectionStatus';
 import { normalizeExperimentalPxrd } from '../experimentalPxrd';
@@ -39,6 +42,10 @@ export default function PxrdPattern({ entry: selectedEntry, simulationState, sel
   const keptCount = patterns.filter(pattern => pattern.kept).length;
   const activePattern = simulationState.incompleteSelection ? undefined : patterns.find(pattern => pattern.id === activeId) ?? patterns[0];
   const entry = activePattern?.entry ?? selectedEntry;
+  const [editorOpen,setEditorOpen]=useState(false);
+  const editorGeometry=useRef<EditorGeometry>();
+  const editingPattern=activePattern??patterns[0];
+  useEffect(()=>{if(!patterns.length)setEditorOpen(false);},[patterns.length]);
   const braggBand = activePattern ? BRAGG_STRIP_HEIGHT+BRAGG_PROFILE_GAP : 0;
   const clipId = useId();
   const { experiments, setExperiments, reflectionCache } = simulationState;
@@ -71,10 +78,10 @@ export default function PxrdPattern({ entry: selectedEntry, simulationState, sel
     if (pendingRefinement) experimentDialog.current?.showModal();
   }, [pendingRefinement]);
   function launchRefinement(method: RefinementMethod, experimentalId?: string) {
-    if (!entry) return;
+    if (!entry || activePattern?.virtual) {setRefinementError('Virtual structures cannot enter refinement. Preview the original database phase first.');return;}
     setPendingRefinement(null);
     setRefinementError(null);
-    void window.cifApi.openRefinementWindow(entry.id, method, experimentalId, wavelength, [...new Set(patterns.map(p=>p.entry.id))])
+    void window.cifApi.openRefinementWindow(entry.id, method, experimentalId, wavelength, refinementPhaseIds(patterns))
       .catch(error => setRefinementError(error instanceof Error ? error.message : 'Could not open refinement.'));
   }
   const chartRef = useRef<HTMLDivElement>(null);
@@ -130,7 +137,6 @@ export default function PxrdPattern({ entry: selectedEntry, simulationState, sel
     return () => chart.removeEventListener('wheel', wheel);
   }, [showDropPrompt, size, braggBand]);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [showHkl, setShowHkl] = useState(HKL_DEFAULT_VISIBLE);
   const [openingPlot,setOpeningPlot]=useState(false);
   const [exportMessage, setExportMessage] = useState<string | null>(null);
 
@@ -155,16 +161,47 @@ export default function PxrdPattern({ entry: selectedEntry, simulationState, sel
     setExportMessage(null);
   }, [activePattern?.id, patterns, wavelength, fwhm]);
 
-  const simulated = useMemo(() => patterns.map(pattern => ({ ...pattern,
-    ...quickMatchPattern(pattern.entry, reflectionCache.get(pattern.entry, pattern.input, wavelength), pattern.quickMatch, fwhm)
-  })), [patterns, wavelength, fwhm, reflectionCache]);
+  const projectionCache=useRef(new Map<number,{entry:EntryRow;input:unknown;quickMatch:unknown;wavelength:number;fwhm:number;result:ReturnType<typeof quickMatchPattern>}>());
+  const simulated = useMemo(() => {
+    const ids=new Set(patterns.map(p=>p.id));for(const id of projectionCache.current.keys())if(!ids.has(id))projectionCache.current.delete(id);
+    return patterns.map(pattern=>{
+      const input=pattern.virtual?.input??pattern.input;
+      let cached=projectionCache.current.get(pattern.id);
+      if(!cached||cached.entry!==pattern.entry||cached.input!==input||cached.quickMatch!==pattern.quickMatch||cached.wavelength!==wavelength||cached.fwhm!==fwhm){
+        const cache=pattern.virtual?.cache??reflectionCache;
+        cached={entry:pattern.entry,input,quickMatch:pattern.quickMatch,wavelength,fwhm,result:quickMatchPattern(pattern.entry,cache.get(pattern.entry,input,wavelength),pattern.quickMatch,fwhm)};
+        projectionCache.current.set(pattern.id,cached);
+      }
+      return {...pattern,...cached.result};
+    });
+  },[patterns,wavelength,fwhm,reflectionCache]);
+  async function applyVirtual(id:number,value:PreparedVirtualStructure,signal:AbortSignal){
+    const pattern=patterns.find(p=>p.id===id);if(!pattern||signal.aborted)return;
+    const peaks=await new Promise<import('../pxrd').PxrdPeak[]>((resolve,reject)=>{
+      const worker=new Worker(new URL('../virtualStructure.worker.ts',import.meta.url),{type:'module'});
+      const finish=()=>{worker.terminate();signal.removeEventListener('abort',cancel);};
+      const cancel=()=>{finish();reject(new DOMException('Cancelled','AbortError'));};
+      signal.addEventListener('abort',cancel,{once:true});
+      worker.onmessage=event=>{finish();event.data.error?reject(new Error(event.data.error)):resolve(event.data.peaks);};
+      worker.onerror=event=>{finish();reject(new Error(event.message||'Virtual structure calculation failed.'));};
+      worker.postMessage({entry:pattern.entry,input:value.input,wavelength});
+    });
+    if(!signal.aborted)setPatterns(current=>current.some(p=>p.id===id)?applyVirtualToPhase(current,id,virtualWithPeaks(value,pattern.entry,wavelength,peaks)):current);
+  }
   const activeSimulation = simulated.find(pattern => pattern.id === activePattern?.id);
   const selectedAnnotations = useMemo(() => activeSimulation ? annotatePeaks(activeSimulation.peaks, wavelength, activeSimulation.quickMatch.offset) : [], [activeSimulation, wavelength]);
   const hoverReflections=useMemo(()=>indexReflections(selectedAnnotations.flatMap(peak=>peak.reflections)),[selectedAnnotations]);
   useEffect(()=>{reflectionStatusStore.clear();return ()=>reflectionStatusStore.clear();},[hoverReflections,viewRange,size]);
-  const hklLabels = useMemo(() => showHkl ? layoutHklLabels(selectedAnnotations, viewRange,
-    {left:MARGIN.left,right:WIDTH-MARGIN.right,top:braggArea.top,bottom:braggArea.bottom}) : [],
-    [showHkl, selectedAnnotations, viewRange, WIDTH, HEIGHT]);
+  const hklFamily=activePattern?.hklFamily??'h00';
+  const hklOptions=useMemo(()=>reflectionOptions(selectedAnnotations.flatMap(p=>p.reflections),hklFamily),[selectedAnnotations,hklFamily]);
+  const familyLabelHkls=activePattern?.showHklFamily?hklOptions.map(r=>r.hkl):[];
+  const highlighted=selectedReflection(selectedAnnotations,activePattern?.selectedHkl,offsets[activePattern?.id??'']??0);
+  useEffect(()=>{if(activePattern?.selectedHkl&&!selectedAnnotations.some(p=>p.reflections.some(r=>r.hkl===activePattern.selectedHkl)))setPatterns(current=>current.map(p=>p.id===activePattern.id?{...p,selectedHkl:undefined}:p));},[activePattern?.id,activePattern?.selectedHkl,selectedAnnotations]);
+  if(highlighted&&fwhm<.02){
+    highlighted.peakTwoTheta=highlighted.twoTheta;
+    highlighted.peakIntensity=activeSimulation?.profile.find(p=>Math.abs(p.twoTheta-highlighted.twoTheta)<1e-9)?.intensity??highlighted.intensity;
+  }
+  useEffect(()=>{if(highlighted)setViewRange(current=>highlighted.twoTheta<current.xMin||highlighted.twoTheta>current.xMax?{...current,xMin:Math.min(DEFAULT_VIEW.xMin,highlighted.twoTheta-1),xMax:Math.max(DEFAULT_VIEW.xMax,highlighted.twoTheta+1)}:current);},[highlighted?.hkl,highlighted?.twoTheta]);
   const peaks = simulated.flatMap(pattern => pattern.peaks);
   const plotWidth = WIDTH - MARGIN.left - MARGIN.right;
   const plotHeight = profileBottom-MARGIN.top;
@@ -172,6 +209,7 @@ export default function PxrdPattern({ entry: selectedEntry, simulationState, sel
   const y = (intensity: number) => MARGIN.top + plotHeight * (1 - (intensity - viewRange.yMin) / (viewRange.yMax - viewRange.yMin));
   const angleAt = (px: number) => viewRange.xMin + (px - MARGIN.left) / plotWidth * (viewRange.xMax - viewRange.xMin);
   const intensityAt = (py: number) => viewRange.yMax - (py - MARGIN.top) / plotHeight * (viewRange.yMax - viewRange.yMin);
+  const familyLabels=visibleHklLabels(selectedAnnotations.flatMap(p=>p.reflections).filter(r=>r.twoTheta>=viewRange.xMin&&r.twoTheta<=viewRange.xMax),familyLabelHkls,x,MARGIN.left,WIDTH-MARGIN.right,42,highlighted?[x(highlighted.twoTheta)]:[]);
   const ticks = axisTicks(viewRange.xMin, viewRange.xMax, Math.max(2, Math.floor(plotWidth / 90)));
   const profilePath = (points: PxrdProfilePoint[], offset = 0) => points.map((point, index) =>
     `${index === 0 ? 'M' : 'L'}${x(point.twoTheta).toFixed(2)},${y(point.intensity + offset).toFixed(2)}`
@@ -253,7 +291,7 @@ export default function PxrdPattern({ entry: selectedEntry, simulationState, sel
             <button className={`min-w-0 max-w-64 truncate py-1 text-left ${pattern.id === activePattern?.id ? 'font-semibold' : ''}`}
               aria-pressed={pattern.id === activePattern?.id} title={`Entry number: ${pattern.entry.source_filename.replace(/\.cif$/i, '')}`}
               onClick={() => setActiveId(pattern.id)}>
-              <span style={{ color: pattern.color }}>━━ </span>{pattern.entry.formula}
+              <span style={{ color: pattern.color }}>━━ </span>{pattern.virtual?.formula??pattern.entry.formula}{pattern.virtual&&<span className="ml-1 rounded bg-amber-100 px-1 text-[10px] text-amber-900">Virtual</span>}
             </button>
             {!pattern.kept && <button data-testid="pxrd-keep-pattern" className="btn-w32 h-6 px-2 py-0" disabled={keptCount >= 5 || status === 'loading'} onClick={() => keepPattern(pattern.id)}>Keep</button>}
             <button className="h-6 w-6 shrink-0 rounded text-base text-text-dim hover:bg-red-50 hover:text-red-700" title={`Remove ${pattern.entry.formula}`} aria-label={`Remove simulated pattern ${pattern.entry.formula} ${pattern.id}`}
@@ -263,6 +301,7 @@ export default function PxrdPattern({ entry: selectedEntry, simulationState, sel
         {keptCount >= 5 && patterns.some(pattern => !pattern.kept) && <span role="status" className="text-[10px] text-text-dim">Remove a kept pattern to keep this preview.</span>}
         {status === 'loading' && patterns.length > 0 && <span role="status">Loading selected structure…</span>}
         {status === 'error' && <span role="alert">Could not load the selected structure’s diffraction data.</span>}
+        {simulationState.previewLimit && <span role="status">Remove a retained phase to preview another structure.</span>}
         {activeSimulation && activeSimulation.peaks.length === 0 && <span role="status">The selected pattern has no reflections. Check its cell and atomic-position data.</span>}
       {experiments.map(pattern => (
         <div key={pattern.id} className="flex min-w-0 max-w-full items-center gap-1 rounded border border-stroke px-1 text-xs" data-testid="experimental-pattern-row">
@@ -271,14 +310,16 @@ export default function PxrdPattern({ entry: selectedEntry, simulationState, sel
             onClick={() => { setExperiments(current => current.filter(p => p.id !== pattern.id)); setExperimentalError(null); }}>×</button>
         </div>
       ))}      </div>
-        <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+        <div data-testid="pxrd-actions" className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-x-1 gap-y-1">
+          <button className="btn-w32 h-6 px-2 py-0" disabled={openingPlot||(!simulated.some(pattern=>pattern.profile.length)&&!experimental)} onClick={async()=>{setOpeningPlot(true);setExportMessage(null);try{const snapshot=simulatedPatternsSnapshot(simulated.map(pattern=>({label:pattern.virtual?`${pattern.virtual.formula} (Virtual · ${pattern.entry.formula} prototype)`:pattern.entry.formula,color:pattern.color,profile:pattern.profile.map(point=>({...point,intensity:point.intensity+(offsets[pattern.id]??0)}))})),experiments);snapshot.view={...snapshot.view,x:[viewRange.xMin,viewRange.xMax],y:[viewRange.yMin,viewRange.yMax]};if(activeSimulation)snapshot.design.bragg={phase:`${activeSimulation.virtual?.formula??activeSimulation.entry.formula} — ${activeSimulation.entry.source_filename}`,color:BRAGG_COLOR,reflections:selectedAnnotations.flatMap(p=>p.reflections.map(r=>({...r}))),labelHkls:familyLabels.map(label=>label.reflection.hkl),selection:highlighted};await window.cifApi.openPlotExport(snapshot);}catch(error){setExportMessage(String(error));}finally{setOpeningPlot(false);}}}>{openingPlot?'Opening…':'Export Plot'}</button>
           <WavelengthMenu value={wavelength} onChange={value => { setWavelength(value); reflectionStatusStore.clear(); setExportMessage(null); }} />
           <FwhmInput value={fwhm} onChange={setFwhm} />
-          <label className="flex h-6 items-center gap-1" title="Label strong, separated Bragg reflections of the selected phase (10% minimum). Hover ticks for all HKLs.">
-            HKL <input aria-label="HKL labels" type="checkbox" checked={showHkl} onChange={event=>setShowHkl(event.target.checked)} />
-          </label>
-          <button className="btn-w32 h-6 px-2 py-0" disabled={openingPlot||(!simulated.some(pattern=>pattern.profile.length)&&!experimental)} onClick={async()=>{setOpeningPlot(true);setExportMessage(null);try{const snapshot=simulatedPatternsSnapshot(simulated.map(pattern=>({label:pattern.entry.formula,color:pattern.color,profile:pattern.profile})),experiments);snapshot.view={...snapshot.view,x:[viewRange.xMin,viewRange.xMax],y:[viewRange.yMin,viewRange.yMax]};if(activeSimulation)snapshot.design.bragg={phase:`${activeSimulation.entry.formula} — ${activeSimulation.entry.source_filename}`,color:BRAGG_COLOR,reflections:selectedAnnotations.flatMap(p=>p.reflections.map(r=>({...r}))),labels:hklLabels.map(({twoTheta,text,intensity})=>({twoTheta,text,intensity}))};await window.cifApi.openPlotExport(snapshot);}catch(error){setExportMessage(String(error));}finally{setOpeningPlot(false);}}}>{openingPlot?'Opening…':'Export Plot'}</button>
-          <button ref={refineButtonRef} className="btn-w32 h-6 px-2 py-0" disabled={!activePattern}
+          <HklMenu disabled={!activePattern} family={hklFamily} reflections={selectedAnnotations.flatMap(p=>p.reflections)} selectedHkl={highlighted?.hkl} showFamily={!!activePattern?.showHklFamily}
+            onFamily={family=>setPatterns(current=>current.map(p=>p.id===activePattern?.id?{...p,hklFamily:family,showHklFamily:true,selectedHkl:undefined}:p))}
+            onSelect={selectedHkl=>setPatterns(current=>current.map(p=>p.id===activePattern?.id?{...p,showHklFamily:true,selectedHkl}:p))}
+            onClear={()=>setPatterns(current=>current.map(p=>p.id===activePattern?.id?{...p,showHklFamily:false,selectedHkl:undefined}:p))}/>
+          <button className="btn-w32 h-6 px-2 py-0" disabled={!activePattern} onClick={()=>setEditorOpen(true)}>Edit Structure</button>
+          <button ref={refineButtonRef} className="btn-w32 h-6 px-2 py-0" disabled={!activePattern||!!activePattern.virtual} title={activePattern?.virtual?'Virtual structures cannot enter refinement. Preview the prototype to refine.':'Refine original database phases; virtual simulations are excluded.'}
             aria-haspopup="menu" aria-expanded={!!refineMenu} aria-controls={refineMenu ? refineMenuId : undefined}
             onClick={() => {
               const bounds = refineButtonRef.current!.getBoundingClientRect();
@@ -304,10 +345,15 @@ export default function PxrdPattern({ entry: selectedEntry, simulationState, sel
           </div>, document.body)}
           {exportMessage && <span className="max-w-40 truncate text-[10px] text-[#2f6f3e]" title={exportMessage}>{exportMessage}</span>}
         </div>
-        {simulationState.incompleteSelection && <button className="btn-w32 h-6 px-2 py-0" disabled title={INCOMPLETE_STRUCTURE}>Quick Match</button>}
-        {activePattern && <QuickMatchControls key={activePattern.id} entry={activePattern.entry} value={activePattern.quickMatch}
-          onChange={value => setPatterns(current => updatePhaseQuickMatch(current, activePattern.id, value))} />}
+        {activePattern?.virtual&&<div data-testid="virtual-phase-notice" className="w-full text-[11px] text-amber-900">{activePattern.virtual.formula} (Virtual · {activePattern.entry.formula} prototype). Database ranking applies to the original only; refinement is disabled for this virtual simulation. <button className="underline" onClick={()=>previewPattern(activePattern.entry,activePattern.input)}>Preview prototype</button></div>}
       </div>
+      {editorOpen&&editingPattern&&<VirtualStructureEditor geometry={editorGeometry} patterns={patterns} activeId={editingPattern.id} onSelect={setActiveId}
+        onDraftEdit={id=>setPatterns(current=>current.some(p=>p.id===id&&!p.edited)?current.map(p=>p.id===id?{...p,edited:true}:p):current)}
+        onQuickMatch={(id,value)=>setPatterns(current=>updatePhaseQuickMatch(current,id,value).map(p=>p.id===id?{...p,edited:true}:p))} onSimulate={applyVirtual}
+        onResetLattice={id=>setPatterns(current=>updatePhaseQuickMatch(current,id,resetQuickMatch(current.find(p=>p.id===id)!.entry)))}
+        onResetStructure={id=>setPatterns(current=>applyVirtualToPhase(current,id))}
+        onResetEntire={id=>setPatterns(current=>updatePhaseQuickMatch(applyVirtualToPhase(current,id),id,resetQuickMatch(current.find(p=>p.id===id)!.entry)))}
+        onClose={()=>setEditorOpen(false)} />}
       {experimentalError && <p role="alert" className="shrink-0 px-2 py-1 text-xs text-[#c42b1c]">{experimentalError}</p>}
       {refinementError && <p role="alert" className="shrink-0 px-2 py-1 text-xs text-[#c42b1c]">{refinementError}</p>}
       {pendingRefinement && createPortal(<dialog ref={experimentDialog} aria-label="Select experimental pattern" className="w-[440px] max-w-[90vw] rounded border border-stroke bg-white p-5 text-sm shadow-xl backdrop:bg-black/30"
@@ -331,7 +377,7 @@ export default function PxrdPattern({ entry: selectedEntry, simulationState, sel
           <div className="flex h-full items-center justify-center text-xs text-text-dim">Calculating diffraction pattern…</div>
         ) : status === 'error' && !patterns.length && !experimental ? (
           <div className="flex h-full items-center justify-center text-xs text-[#c42b1c]">Could not load diffraction data.</div>
-        ) : peaks.length === 0 && !experimental ? (
+        ) : peaks.length === 0 && !experimental && !activeSimulation ? (
           <div className="flex h-full items-center justify-center px-5 text-center text-xs text-text-dim">{simulationState.incompleteSelection ? '' : patterns.length ? 'A pattern cannot be calculated because cell or atomic-position data is unavailable.' : 'Click a table entry to preview its simulated pattern.'}</div>
         ) : (
           <div className="relative" style={{ width: WIDTH, height: HEIGHT }}>
@@ -368,7 +414,10 @@ export default function PxrdPattern({ entry: selectedEntry, simulationState, sel
             if (start.mode === 'zoom' && Math.abs(point.x - start.x) >= 6 && Math.abs(point.y - start.y) >= 6) {
               setViewRange({ xMin: angleAt(Math.min(start.x, point.x)), xMax: angleAt(Math.max(start.x, point.x)),
                 yMin: intensityAt(Math.max(start.y, point.y)), yMax: intensityAt(Math.min(start.y, point.y)) });
-            } else if (start.mode === 'offset') updateGesture(event);
+            } else if (start.mode === 'offset') {
+              updateGesture(event);
+              if(start.y!==point.y)setPatterns(current=>current.map(p=>p.id===start.id?{...p,edited:true}:p));
+            }
             gesture.current = null; setSelection(null);
             if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
           }}
@@ -409,11 +458,15 @@ export default function PxrdPattern({ entry: selectedEntry, simulationState, sel
                   x1={x(reflection.twoTheta)} x2={x(reflection.twoTheta)} y1={braggArea.top} y2={braggArea.tickBottom+3} stroke="transparent" strokeWidth="10" />
               </g>)}
             </g>)}
-            {showHkl && <g data-role="pxrd-hkl-labels" data-pattern-id={activeSimulation.id} pointerEvents="none">
-              {hklLabels.map((label,index)=><text key={index} data-role="pxrd-hkl-label" data-pattern-id={activeSimulation.id}
-                data-hkls={label.hkls.join(';')} data-two-theta={label.twoTheta} x={label.x} y={label.y} textAnchor="middle"
-                fontSize="11" fontFamily="Arial, sans-serif" fill={BRAGG_COLOR}>{label.text}</text>)}
+            {familyLabels.map(label=><text key={label.reflection.hkl} data-role="pxrd-hkl-family-label" data-hkl={label.reflection.hkl} x={label.x} y={braggArea.labelY} textAnchor="middle" fontSize="11" fill={BRAGG_COLOR}>{formatHkl(label.reflection.hkl)}</text>)}
+            {highlighted && highlighted.twoTheta>=viewRange.xMin && highlighted.twoTheta<=viewRange.xMax && <g data-role="pxrd-hkl-selection" data-hkl={highlighted.hkl} pointerEvents="none">
+              <line data-role="pxrd-selected-bragg" x1={x(highlighted.twoTheta)} x2={x(highlighted.twoTheta)} y1={braggArea.tickTop} y2={braggArea.tickBottom} stroke={HKL_HIGHLIGHT_COLOR} strokeWidth="3" />
+              <text data-role="pxrd-hkl-label" x={selectedHklLabel(highlighted.hkl,x(highlighted.twoTheta),MARGIN.left,WIDTH-MARGIN.right).x} y={braggArea.labelY} textAnchor="middle" fontSize="11" fill={HKL_HIGHLIGHT_COLOR}>{formatHkl(highlighted.hkl)}</text>
             </g>}
+          </g>}
+          {highlighted && <g data-role="pxrd-selected-peak" data-hkl={highlighted.hkl} data-two-theta={highlighted.twoTheta} pointerEvents="none" clipPath={`url(#${clipId})`}>
+            <line x1={x(highlighted.twoTheta)} x2={x(highlighted.twoTheta)} y1={MARGIN.top} y2={profileBottom} stroke={HKL_HIGHLIGHT_COLOR} strokeOpacity=".4" strokeDasharray="3 4" />
+            <line x1={x(highlighted.peakTwoTheta)} x2={x(highlighted.peakTwoTheta)} y1={y(highlighted.yOffset)} y2={y(highlighted.peakIntensity+highlighted.yOffset)} stroke={HKL_HIGHLIGHT_COLOR} strokeWidth="3" />
           </g>}
           <text x={MARGIN.left + plotWidth / 2} y={HEIGHT - 5} textAnchor="middle" fontSize="16" fill="#34495e">2θ (degrees)</text>
           <text x="14" y={MARGIN.top + plotHeight / 2} textAnchor="middle" fontSize="16" fill="#34495e" transform={`rotate(-90 14 ${MARGIN.top + plotHeight / 2})`}>Normalized Intensity</text>

@@ -9,14 +9,19 @@ import { ReflectionCache } from './reflectionCache';
 import type { PxrdProfilePoint } from './pxrd';
 
 const PATTERN_COLORS = ['#0000ff', '#16803c', '#9333ea', '#c76b00', '#0891b2'];
-interface SimulatedPattern {
+export interface SimulatedPattern {
   id: number;
   entry: EntryRow;
   input: DiffractionInput;
   color: string;
   kept: boolean;
+  edited?: boolean;
   quickMatch: QuickMatch;
   matchResult?: MatchResult;
+  hklFamily?: import('./reflectionNavigator').HklFamily;
+  showHklFamily?: boolean;
+  selectedHkl?: string;
+  virtual?: import('./virtualStructure').VirtualStructure;
 }
 
 // Owned by the workspace so an empty search does not discard retained patterns.
@@ -25,7 +30,7 @@ export function useSimulatedPatterns() {
   const [experiments, setExperiments] = useState<{ id: string; name: string; color: string; points: PxrdProfilePoint[] }[]>([]);
   const [wavelength, setWavelength] = useState(DEFAULT_WAVELENGTH);
   const [fwhm, setFwhm] = useState(PXRD_FWHM_TWO_THETA);
-  const [state, setState] = useState<{ patterns: SimulatedPattern[]; activeId: number | null; incompleteSelection:boolean }>({ patterns: [], activeId: null, incompleteSelection:false });
+  const [state, setState] = useState<{ patterns: SimulatedPattern[]; activeId: number | null; incompleteSelection:boolean; previewLimit?:boolean }>({ patterns: [], activeId: null, incompleteSelection:false });
   const { patterns, activeId, incompleteSelection } = state;
   const setPatterns = (update: (current: SimulatedPattern[]) => SimulatedPattern[]) =>
     setState(current => ({ ...current, patterns: update(current.patterns) }));
@@ -34,12 +39,12 @@ export function useSimulatedPatterns() {
   function previewPattern(entry: EntryRow, input: DiffractionInput, matchResult?: MatchResult) {
     const id = nextId.current++;
     setState(current => {
-      const kept = current.patterns.filter(pattern => pattern.kept);
+      const kept = current.patterns.filter(pattern => pattern.kept||pattern.edited||pattern.virtual);
       if (!isPxrdEligible(entry,input)) return {patterns:kept,activeId:null,incompleteSelection:true};
-      const existing = kept.find(pattern => pattern.entry.id === entry.id);
+      const existing = kept.find(pattern => pattern.entry.id === entry.id && !pattern.virtual);
       const quickMatch = { ...resetQuickMatch(entry), scalePercent: matchResult?.scalePercent ?? 0, offset: matchResult?.offset ?? 0 };
-      if (existing) return { patterns: kept.map(pattern => pattern.id === existing.id && matchResult && pattern.matchResult !== matchResult
-        ? { ...pattern, quickMatch, matchResult } : pattern), activeId: existing.id, incompleteSelection:false };
+      if (existing) return { patterns: kept, activeId: existing.id, incompleteSelection:false };
+      if(kept.length>=6)return {...current,previewLimit:true};
       return {
         activeId: id, incompleteSelection:false,
         patterns: [...kept, {
@@ -59,7 +64,7 @@ export function useSimulatedPatterns() {
       } : pattern) };
     });
   }
-  return { incompleteSelection, reflectionCache, experiments, setExperiments, patterns, setPatterns, activeId, setActiveId, previewPattern, keepPattern, wavelength, setWavelength, fwhm, setFwhm };
+  return { incompleteSelection, previewLimit:state.previewLimit, reflectionCache, experiments, setExperiments, patterns, setPatterns, activeId, setActiveId, previewPattern, keepPattern, wavelength, setWavelength, fwhm, setFwhm };
 }
 
 export type SimulatedPatternsState = ReturnType<typeof useSimulatedPatterns>;

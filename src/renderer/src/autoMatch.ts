@@ -140,7 +140,7 @@ export function rankCandidates(candidates: MatchCandidate[], exp: ProcessedExper
   const screened=[...results];
   for(const result of screened.slice(0,Math.max(0,limits.profileTopN))) {
     const candidate=byId.get(result.id)!;
-    result.rawProfile=profileSimilarity(exp,createPxrdProfile(candidate.peaks,fwhm));stats.profiles++;
+    result.rawProfile=profileSimilarity(exp,createPxrdProfile(candidate.peaks,fwhm,.02,false));stats.profiles++;
     result.profile=result.rawProfile;result.stage2=true;
     result.match=result.raw=combine(result.rawComponents.score,result.rawProfile);
   }
@@ -169,7 +169,7 @@ export function rankCandidates(candidates: MatchCandidate[], exp: ProcessedExper
     const center={...best};
     search(center.scale-MATCH_CONFIG.coarseCell,center.scale+MATCH_CONFIG.coarseCell,MATCH_CONFIG.fineCell,
       center.offset-MATCH_CONFIG.coarseOffset,center.offset+MATCH_CONFIG.coarseOffset,MATCH_CONFIG.fineOffset);
-    const profile=profileSimilarity(exp,quickMatchPattern(entry,peaks,{...original,scalePercent:best.scale,offset:best.offset},fwhm).profile);stats.profiles++;
+    const profile=profileSimilarity(exp,quickMatchPattern(entry,peaks,{...original,scalePercent:best.scale,offset:best.offset},fwhm,false).profile);stats.profiles++;
     const final=combine(best.components.score,profile);
     result.optimized=true;
     // Retain the original solution if the peak optimum worsens whole-pattern agreement.

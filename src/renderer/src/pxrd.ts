@@ -23,6 +23,9 @@ export const DEFAULT_WAVELENGTH = 1.5406;
 const MIN_TWO_THETA = 5;
 const MAX_TWO_THETA = 80;
 export const PXRD_FWHM_TWO_THETA = 0.01;
+export const PXRD_FWHM_MIN = 0.001;
+export const PXRD_FWHM_MAX = 1;
+export const validVisualizationFwhm = (value:number) => Number.isFinite(value) && value>=PXRD_FWHM_MIN && value<=PXRD_FWHM_MAX;
 
 function cross(a: Vec3, b: Vec3): Vec3 {
   return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -86,7 +89,7 @@ function expandAtoms(sites: AtomSiteRow[], operations: SymmetryOperationRow[]): 
     for (const operation of symmetry) {
       const position = applySymmetry(operation, source);
       if (!position) continue;
-      const key = position.map((value) => Math.round(value * 100_000)).join(':');
+      const key = position.map((value) => Math.round(value * 100_000) % 100_000).join(':');
       if (seen.has(key)) continue;
       seen.add(key);
       atoms.push({
@@ -201,9 +204,11 @@ export function mergePxrdPeaks(raw: PxrdPeak[]): PxrdPeak[] {
 export function createPxrdProfile(
   peaks: PxrdPeak[],
   fwhm = PXRD_FWHM_TWO_THETA,
-  step = 0.02
+  step = 0.02,
+  adaptive = true
 ): PxrdProfilePoint[] {
-  if (peaks.length === 0 || fwhm <= 0 || step <= 0) return [];
+  if (peaks.length === 0 || !Number.isFinite(fwhm) || !Number.isFinite(step) || fwhm <= 0 || step <= 0) return [];
+  if (adaptive && fwhm < step) return localizedPxrdProfile(peaks,fwhm,step);
   const sigma = fwhm / (2 * Math.sqrt(2 * Math.log(2)));
   const pointCount = Math.round((MAX_TWO_THETA - MIN_TWO_THETA) / step) + 1;
   const intensities = new Float64Array(pointCount);
@@ -223,6 +228,37 @@ export function createPxrdProfile(
     twoTheta: MIN_TWO_THETA + index * step,
     intensity: intensity * 100 / maximum
   }));
+}
+
+/** Retain the coarse baseline, adding only local Gaussian samples (12 per
+ * FWHM), exact centers and zero-valued guards outside the five-sigma support.
+ * Same peak-height weights and global maximum=100 convention as the legacy grid.
+ * Binary window lookup avoids a reflections × full-grid calculation.
+ */
+function localizedPxrdProfile(peaks:PxrdPeak[],fwhm:number,step:number):PxrdProfilePoint[] {
+ const sigma=fwhm/(2*Math.sqrt(2*Math.log(2))),spacing=fwhm/12,radius=5*sigma;
+ const angles=new Set<number>();
+ const include=(x:number)=>{if(x>=MIN_TWO_THETA&&x<=MAX_TWO_THETA)angles.add(x);};
+ for(let i=0;i<=Math.ceil((MAX_TWO_THETA-MIN_TWO_THETA)/step);i++)include(MIN_TWO_THETA+i*step);
+ include(MAX_TWO_THETA);
+ // Undo display merging so newly resolved neighboring HKLs retain their positions.
+ const coincident=new Map<number,number>();
+ for(const p of peaks.flatMap(p=>p.components??[p]))if(Number.isFinite(p.twoTheta)&&Number.isFinite(p.intensity)&&p.intensity>0){
+  const angle=Number(p.twoTheta.toFixed(10));coincident.set(angle,(coincident.get(angle)??0)+p.intensity);
+ }
+ const usable=[...coincident].map(([twoTheta,intensity])=>({twoTheta,intensity}));
+ const count=Math.ceil(radius/spacing)+1;
+ for(const peak of usable)for(let j=-count;j<=count;j++)include(peak.twoTheta+j*spacing);
+ const grid=[...angles].sort((a,b)=>a-b),intensities=new Float64Array(grid.length);
+ for(const peak of usable){
+  let lo=0,hi=grid.length;
+  while(lo<hi){const mid=(lo+hi)>>>1;if(grid[mid]<peak.twoTheta-radius)lo=mid+1;else hi=mid;}
+  for(let i=lo;i<grid.length&&grid[i]<=peak.twoTheta+radius;i++){
+   const z=(grid[i]-peak.twoTheta)/sigma;intensities[i]+=peak.intensity*Math.exp(-.5*z*z);
+  }
+ }
+ let maximum=0;for(const intensity of intensities)maximum=Math.max(maximum,intensity);
+ return maximum>0?grid.map((twoTheta,i)=>({twoTheta,intensity:intensities[i]*100/maximum})):[];
 }
 
 export const PXRD_RANGE = { min: MIN_TWO_THETA, max: MAX_TWO_THETA } as const;

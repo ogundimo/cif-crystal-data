@@ -20,7 +20,9 @@ self.onmessage=(event:MessageEvent<
     } else {
       const processed=data.processed ?? prepareExperimental(data.points);
       const result=rankCandidates(candidates,processed,data.fwhm);
-      self.postMessage({type:'done',...result,processed});
+      const best=result.results.find(item=>!item.ineligible&&!item.error);
+      const bestPeaks=best&&candidates.find(candidate=>candidate.entry.id===best.id)?.peaks;
+      self.postMessage({type:'done',...result,processed,best:best&&bestPeaks?{id:best.id,peaks:bestPeaks}:undefined});
     }
   } catch(error) {self.postMessage({type:'error',message:error instanceof Error?error.message:String(error)});}
 };

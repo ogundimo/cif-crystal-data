@@ -94,3 +94,27 @@ export function deriveComposition(sites:ParsedAtomSite[],symmetry:ParsedSymmetry
  pairs=pairs.map(p=>({...p,count:Math.round(p.count*1e8)/1e8}));
  return pairs.every(p=>p.count>0&&Number.isFinite(p.count))?pairs.sort((a,b)=>a.element.localeCompare(b.element)):null;
 }
+
+/** Validated CIF symmetry orbits for non-destructive atom editing. Uses the
+ * same operation parser, closure test and 1e-5 fractional tolerance as composition.
+ */
+const orbitGroupCache=new Map<string,Operation[]|null>();
+export function siteSymmetryOrbits(sites:ParsedAtomSite[],symmetry:ParsedSymmetryOperation[],number:number|null) {
+ if(number===null||!Number.isInteger(number)||number<1||number>230)return null;
+ const cacheKey=JSON.stringify([number,symmetry]);
+ let ops=orbitGroupCache.get(cacheKey);
+ if(ops===undefined){ops=symmetryGroup(symmetry,number);orbitGroupCache.set(cacheKey,ops);if(orbitGroupCache.size>16)orbitGroupCache.delete(orbitGroupCache.keys().next().value!);}
+ if(!ops)return null;
+ const group=ops;
+ return sites.map(site=>{
+  const point=[site.fractX,site.fractY,site.fractZ];
+  if(!point.every((v):v is number=>typeof v==='number'&&Number.isFinite(v)))return null;
+  const positionKey=(p:number[])=>p.map(n=>Math.round(wrap(n)*1e5)%1e5).join(',');
+  const source=positionKey(point),stabilizer:number[]=[];
+  const positions=new Set(group.map((op,index)=>{
+   const p=op.rows.map((row,i)=>op.shift[i]+row.reduce((sum,v,k)=>sum+v*point[k]!,0));
+   const result=positionKey(p);if(result===source)stabilizer.push(index);return result;
+  }));
+  return {key:[...positions].sort().join(';'),multiplicity:positions.size,stabilizer:stabilizer.join(',')};
+ });
+}

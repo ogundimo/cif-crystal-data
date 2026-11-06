@@ -10,6 +10,7 @@ import ResultsWorkspace from './components/ResultsWorkspace';
 import ImportProgressIndicator from './components/ImportProgressIndicator';
 import type { EntryRow, SearchPageRequest, SearchPageResult } from '../../shared/types';
 import syntheticCif from '../../parser/__fixtures__/synthetic-test.cif?raw';
+import { DEFAULT_DISPERSION, validateDispersionPolicy } from '../../shared/dispersion';
 import './index.css';
 
 const gridRows: EntryRow[] = Array.from({ length: 10_000 }, (_, index) => ({
@@ -127,6 +128,15 @@ window.cifApi = {
   clearCifs: async () => ({ cleared: false, deletedCount: 0 })
 };
 
+if(new URLSearchParams(location.search).has('hkl-virtual')){
+ const fixture={workerStarts:0,refinements:[] as unknown[],exports:[] as unknown[]};Object.assign(window,{virtualUi:fixture});
+ for(const row of gridRows){Object.assign(row,{formula:'EuO',cell_a:.4,cell_b:.5,cell_c:.6,cell_a_angstrom:4,cell_b_angstrom:5,cell_c_angstrom:6,formula_units_z:1});}
+ const NativeWorker=window.Worker;window.Worker=class extends NativeWorker {constructor(url:string|URL,options?:WorkerOptions){super(url,options);fixture.workerStarts++;}};
+ window.cifApi.getDiffractionInput=async entryId=>({atomSites:[{id:1,entry_id:entryId,site_order:0,type_symbol:'Eu',site_label:'Eu1',symmetry_multiplicity:1,wyckoff_symbol:'a',fract_x:0,fract_y:0,fract_z:0,occupancy:1,u_iso_or_equiv:0,b_iso_or_equiv:0},{id:2,entry_id:entryId,site_order:1,type_symbol:'O',site_label:'O1',symmetry_multiplicity:1,wyckoff_symbol:'a',fract_x:.35,fract_y:0,fract_z:0,occupancy:1,u_iso_or_equiv:0,b_iso_or_equiv:0}],symmetryOperations:[{id:1,entry_id:entryId,operation_order:0,operation_id:'1',operation_xyz:'x,y,z'}]});
+ window.cifApi.openPlotExport=async value=>{fixture.exports.push(value);};
+ window.cifApi.openRefinementWindow=async(...args)=>{fixture.refinements.push(args);};
+}
+
 function UiTestApp() {
   const [selectedId, setSelectedId] = React.useState<number | null>(gridRows[0].id);
 
@@ -167,11 +177,43 @@ if (refinementPreparationMode) {
   window.cifApi.startRietxGui = async () => ({error:{message:'Unable to prepare Phase 2 for refinement. The generated CIF could not be read by the refinement engine. Location: line 89, column 40.',
     details:'Phase 2 (entry 12)\nCIF: temporary/phase-2.cif\nValueError: temporary/phase-2.cif:89:40: parse error\nDiagnostic log: temporary/cif-preflight.log',phase:2,entryId:12,line:89,column:40}});
 }
+// UI-only recovery fixtures. Scientific validation remains covered by the bundled-runtime tests.
+const absorptionRecoveryMode = new URLSearchParams(location.search).has('dispersion-recovery');
+if(absorptionRecoveryMode) {
+  const params=new URLSearchParams(location.search);
+  const fixture={
+    requests:[] as Parameters<typeof window.cifApi.startRietxGui>[0][],
+    policyUpdates:[] as Parameters<typeof window.cifApi.setRietxDispersion>[0][],
+    currentPolicy:structuredClone(DEFAULT_DISPERSION),
+    nextFailure:null as import('../../shared/refinementPreparation').RefinementPreparationFailure|null,
+    savedData:{entryIds:[11,12],experimentalId:'test',points:[[10,1],[20,2]],history:['existing history'],checkpoint:'existing checkpoint'}
+  };
+  Object.assign(window,{dispersionRecoveryFixture:fixture});
+  window.cifApi.startRietxGui=async input=>{
+    fixture.requests.push(structuredClone(input));
+    if(fixture.nextFailure){const failure=fixture.nextFailure;fixture.nextFailure=null;return {error:failure};}
+    if(params.get('case')==='software-error')return {error:{message:'Unable to open refinement.',details:'Traceback: retained technical software-error fixture'}};
+    const policy=validateDispersionPolicy(input.dispersion??DEFAULT_DISPERSION);
+    if(params.get('case')!=='unaffected' && input.method==='rietveld' && policy.mode==='table')return {error:{
+      kind:'dispersion',message:'Rietveld refinement requires special treatment of anomalous scattering at the selected X-ray energy.',
+      calculatedEligible:params.get('case')!=='multi-line',
+      details:'Retained dispersion-preflight.log: the atomic-table interval crosses an absorption edge. Original CIF and refinement inputs are unchanged.',
+      issues:[{phase:2,phaseName:params.get('edge-phase')||'B₂Eu₆S₁₄Si₂',element:params.get('edge-element')||'Eu',line:1,
+        wavelength:input.wavelength,energyKeV:Number(params.get('edge-energy'))||8.0478,reason:'The tabulated interval contains an absorption edge; interpolation is unsafe.'}]
+    }};
+    fixture.currentPolicy=structuredClone(policy);
+    return {url:location.origin+'/ui-test.html',folder:'temporary/valid'};
+  };
+  window.cifApi.setRietxDispersion=async policy=>{
+    if(policy){fixture.currentPolicy=validateDispersionPolicy(policy);fixture.policyUpdates.push(structuredClone(policy));}
+    return {ok:true,policy:fixture.currentPolicy,warnings:[]};
+  };
+}
 const exportRegressionMode = new URLSearchParams(location.search).has('export-regression');
 if (exportRegressionMode) {
   window.cifApi.getPlotExport = async () => simulatedPatternsSnapshot(Array.from({length:5},(_,i)=>({label:`Formula ${i+1}`,color:['#0000ff','#16803c','#9333ea','#c76b00','#0891b2'][i],profile:[{twoTheta:5,intensity:0},{twoTheta:20+i*10,intensity:100},{twoTheta:80,intensity:0}]})),{name:'experiment.xy',points:[{twoTheta:5,intensity:10},{twoTheta:45,intensity:70},{twoTheta:80,intensity:20}]});
   window.cifApi.savePlotExport = async (design) => { Object.assign(window,{savedExportDesign:design}); return 'test.svg'; };
 }
-ReactDOM.createRoot(document.getElementById('root')!).render(refinementPreparationMode ? <RietxGuiWindow /> : exportRegressionMode ? <PlotExportWindow /> : appRegressionMode ? <App /> : <UiTestApp />);
+ReactDOM.createRoot(document.getElementById('root')!).render(refinementPreparationMode || absorptionRecoveryMode ? <RietxGuiWindow /> : exportRegressionMode ? <PlotExportWindow /> : appRegressionMode ? <App /> : <UiTestApp />);
 
 

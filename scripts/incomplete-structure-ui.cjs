@@ -27,7 +27,7 @@ app.whenReady().then(async()=>{
  assert.equal(await js(`document.querySelector('[data-testid="pxrd-unavailable"]').textContent`),'PXRD simulation unavailable: incomplete crystal structure');
  assert.equal(await js(`document.querySelectorAll('[data-role="pxrd-bragg-tick"],[data-role="pxrd-calculated-profile"]').length`),0);
  assert.equal(await js(`Array.from(document.querySelectorAll('button')).find(e=>e.textContent.trim()==='Refine ▾').disabled`),true);
- assert.equal(await js(`Array.from(document.querySelectorAll('button')).find(e=>e.textContent.trim()==='Quick Match').disabled`),true);
+ assert.equal(await js(`Array.from(document.querySelectorAll('button')).find(e=>e.textContent.trim()==='Edit Structure').disabled`),true);
  assert.ok(await js(`document.querySelector('tr[data-entry-id="2"]').textContent.includes('11.2180') && document.querySelector('tr[data-entry-id="2"]').textContent.includes('unk')`));
  assert.ok(await js(`document.querySelector('[data-testid="atom-sites-table"]').textContent.includes('unk')`));
  await click('Import Exp.');await wait(`!!document.querySelector('[data-role="pxrd-experimental-profile"]')`);
@@ -36,7 +36,7 @@ app.whenReady().then(async()=>{
  assert.deepEqual(await js(`Array.from(document.querySelectorAll('#results-band tbody tr[data-entry-id]')).map(e=>e.dataset.entryId)`),['1','3','2']);
  await new Promise(resolve=>setTimeout(resolve,250));
  fs.writeFileSync(path.join(artifacts,'incomplete-experimental.png'),(await win.webContents.capturePage()).toPNG());
- await js(`document.querySelector('tr[data-entry-id="1"]').click()`);await wait(`!!document.querySelector('[aria-label="Quick Match"]') && !!document.querySelector('[data-role="pxrd-bragg-tick"]')`);
+ await js(`document.querySelector('tr[data-entry-id="1"]').click()`);await wait(`!!document.querySelector('[data-role="pxrd-bragg-tick"]')`);
  await js(`document.querySelector('tr[data-entry-id="2"]').click()`);await wait(`!!document.querySelector('[data-testid="pxrd-unavailable"]')`);
  assert.equal(await js(`document.querySelectorAll('[data-role="pxrd-bragg-tick"]').length`),0);
  assert.deepEqual(errors,[]);

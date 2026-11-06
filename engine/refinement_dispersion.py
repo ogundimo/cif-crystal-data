@@ -1,9 +1,4 @@
-"""Explicit X-ray source policy and preflight using only the bundled RietX tables.
-
-No interpolation/factors are implemented here. resolve() is the actual forward
-model's primary/secondary-line guard. near_edge() supplies an advisory only: this
-runtime does not refuse the entire 50 eV window, only its forbidden intervals.
-"""
+"""Explicit source policies and preflight using the bundled RietX resolvers."""
 import copy
 import json
 import math
@@ -13,6 +8,7 @@ from rietx.crystallography.attenuation import _HC_EV_ANGSTROM
 from rietx.schemas.instrument import Dispersion
 
 KEY = 'xraySuiteDispersion'
+CALCULATED_TABLE = 'gemmi_cromer_liberman'
 APPROXIMATION = 'Anomalous dispersion is neglected for the entire source (f = f0). This changes calculated intensities and may affect refined structural parameters.'
 
 class DispersionPreparationError(ValueError):
@@ -22,7 +18,7 @@ class DispersionPreparationError(ValueError):
 
 def validate_policy(policy=None):
     policy = copy.deepcopy(policy if policy is not None else {'mode':'table','overrides':[]})
-    if not isinstance(policy,dict) or set(policy)-{'mode','overrides'} or policy.get('mode') not in ('table','measured','neglect'):
+    if not isinstance(policy,dict) or set(policy)-{'mode','overrides'} or policy.get('mode') not in ('table','measured','neglect','calculated'):
         raise ValueError('Select a supported anomalous dispersion policy.')
     items=policy.get('overrides',[])
     if not isinstance(items,list) or len(items)>118:
@@ -74,6 +70,7 @@ def configure_source(instrument, policy=None):
         if policy['mode']!='table':raise ValueError('Anomalous dispersion options apply to X-ray sources only.')
         return policy
     if policy['mode']=='neglect':instrument.source.dispersion=None
+    elif policy['mode']=='calculated':instrument.source.dispersion=Dispersion(table=CALCULATED_TABLE)
     else:
         values=measured_map(policy,active_wavelengths(instrument))
         instrument.source.dispersion=Dispersion(overrides=values)
@@ -87,8 +84,28 @@ def preflight(structure,instrument,mode,policy=None,folder=None):
     if not waves:raise ValueError('The X-ray source has no active emission lines.')
     if instrument.source.kind=='xray_cw' and (instrument.source.dispersion is None)!=(policy['mode']=='neglect'):
         raise ValueError('The source dispersion model and explicitly selected policy disagree.')
+    source_dispersion=getattr(instrument.source,'dispersion',None)
+    calculated=source_dispersion is not None and source_dispersion.table==CALCULATED_TABLE
+    if calculated!=(policy['mode']=='calculated'):
+        raise ValueError('The source dispersion model and explicitly selected policy disagree.')
     if policy['mode']=='neglect':report['warnings'].append(APPROXIMATION)
-    if mode=='rietveld' and instrument.source.kind=='xray_cw' and instrument.source.dispersion is not None:
+    if mode=='rietveld' and calculated:
+        import gemmi
+        from rietx.crystallography.dispersion import resolve_calculated, validate_calculated_source
+        validate_calculated_source(instrument)
+        energy=gemmi.hc/waves[0]
+        report['calculation']={'method':'Cromer–Liberman','library':'Gemmi','version':gemmi.__version__,
+                               'energyEV':energy,'factors':{}}
+        report['warnings'].append('Theoretical atomic factors for a fixed single-line energy. Near-edge fine structure and source bandwidth are not modeled.')
+        for index,phase in enumerate(structure.phases):
+            for label in dict.fromkeys(atom.species for atom in phase.atoms):
+                try:
+                    value=resolve_calculated([label],waves)[label]
+                    report['calculation']['factors'][normalize_element(label)]={'fp':value.real,'fpp':value.imag}
+                except (ValueError,KeyError) as error:
+                    report['issues'].append({'phase':index+1,'phaseName':phase.name,'element':label,
+                                             'line':1,'wavelength':waves[0],'energyKeV':energy/1000,'reason':str(error)})
+    elif mode=='rietveld' and instrument.source.kind=='xray_cw' and source_dispersion is not None:
         overrides=measured_map(policy,waves)
         actual=instrument.source.dispersion.overrides
         if actual!=overrides:raise ValueError('Measured source overrides require matching wavelength information and provenance.')
@@ -119,8 +136,21 @@ def preflight(structure,instrument,mode,policy=None,folder=None):
         first=report['issues'][0]
         message=f"Rietveld refinement requires special treatment of {elements} anomalous scattering at the selected X-ray energy."
         details='\n\n'.join(f"Phase {i['phase']} ({i['phaseName']}), {i['element']}, line {i['line'] or 'combination'}: {i['energyKeV']:.4f} keV / {i['wavelength']:.6f} A\n{i['reason']}" for i in report['issues'])
-        raise DispersionPreparationError({'kind':'dispersion','message':message,'details':details,'phase':first['phase'],'issues':report['issues']})
+        eligible=policy['mode']!='calculated' and calculated_eligible(structure,instrument)
+        raise DispersionPreparationError({'kind':'dispersion','message':message,'details':details,'phase':first['phase'],'issues':report['issues'],
+                                          'calculatedEligible':eligible})
     return report
+
+def calculated_eligible(structure,instrument):
+    if instrument.source.kind!='xray_cw' or len(active_wavelengths(instrument))!=1:
+        return False
+    candidate=copy.deepcopy(instrument)
+    try:
+        policy=configure_source(candidate,{'mode':'calculated'})
+        preflight(structure,candidate,'rietveld',policy)
+    except (ValueError,KeyError):
+        return False
+    return True
 
 def annotate_export(path,report):
     path=Path(path)
@@ -140,6 +170,7 @@ def install_session(session,folder):
     def registry():return project().doc.ui.setdefault(KEY,{'history':[]})
     def policy_for(instrument):
         source=instrument.source
+        if getattr(source,'dispersion',None) is not None and source.dispersion.table==CALCULATED_TABLE:return validate_policy({'mode':'calculated'})
         if source.kind!='xray_cw' or (source.dispersion is not None and not source.dispersion.overrides):return validate_policy()
         if source.dispersion is None:return validate_policy({'mode':'neglect'})
         for saved in reversed(registry().get('history',[])):
@@ -199,6 +230,11 @@ def install_session(session,folder):
         except (ValueError,TypeError,KeyError) as error:return {'error':{'kind':'dispersion','message':str(error),'details':str(error)}}
         instrument_patch({'instrument':candidate.model_dump(mode='json'),'label':'X-ray Suite dispersion policy: '+json.dumps(pol,ensure_ascii=True)})
         remember(report);return {'ok':True,'policy':pol,'warnings':report['warnings']}
-    server.ROUTES[('GET','/api/desktop/dispersion')]=lambda *_: {'ok':True,'policy':policy_for(project().refinement.instrument),'warnings':registry().get('current',{}).get('warnings',[])}
+    def get_policy(*_):
+        ref=project().refinement
+        return {'ok':True,'policy':policy_for(ref.instrument),
+                'warnings':registry().get('current',{}).get('warnings',[]),
+                'calculatedEligible':calculated_eligible(ref.structure,ref.instrument)}
+    server.ROUTES[('GET','/api/desktop/dispersion')]=get_policy
     server.ROUTES[('POST','/api/desktop/dispersion')]=update_policy
     remember(check())

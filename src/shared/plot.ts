@@ -1,4 +1,4 @@
-import { braggStripLayout,selectBraggLabels,BRAGG_STRIP_HEIGHT,BRAGG_PROFILE_GAP,HKL_LABEL_FONT_SIZE,type BraggStripSnapshot } from './bragg';
+import { braggStripLayout,selectedHklLabel,visibleHklLabels,formatHkl,HKL_HIGHLIGHT_COLOR,BRAGG_STRIP_HEIGHT,BRAGG_PROFILE_GAP,HKL_LABEL_FONT_SIZE,type BraggStripSnapshot } from './bragg';
 import { formulaPhaseNames } from './formulaPhaseNames';
 import { renderLabelText,validLabelFormatting,type LabelScript } from './labelFormatting';
 import type { RefinementFrame } from './refinement';
@@ -79,7 +79,8 @@ export function validatePlotSnapshot(input:unknown):PlotSnapshot {
     const b=d.bragg;
     if(!d.simulatedPattern||!b||typeof b.phase!=='string'||b.phase.length>500||!/^#[0-9a-f]{6}$/i.test(b.color)||
       !Array.isArray(b.reflections)||b.reflections.length>200000||b.reflections.some(r=>!r||typeof r.hkl!=='string'||r.hkl.length>80||!finite(r.twoTheta,-1e10,1e10)||!finite(r.intensity,0,1e30)||(r.d!==null&&!finite(r.d,0,1e30)))||
-      !Array.isArray(b.labels)||b.labels.length>500||b.labels.some(l=>!l||typeof l.text!=='string'||l.text.length>80||!finite(l.twoTheta,-1e10,1e10)||!finite(l.intensity,0,1e30)))throw new Error('Invalid Bragg strip.');
+      (b.labelHkls!==undefined&&(!Array.isArray(b.labelHkls)||b.labelHkls.length>200000||b.labelHkls.some(h=>typeof h!=='string'||h.length>80||!b.reflections.some(r=>r.hkl===h))))||
+      (b.selection!==undefined&&(!b.reflections.some(r=>r.hkl===b.selection!.hkl&&r.twoTheta===b.selection!.twoTheta)||![b.selection.peakTwoTheta,b.selection.peakIntensity,b.selection.yOffset].every(v=>finite(v,-1e30,1e30)))))throw new Error('Invalid Bragg strip.');
   }
   if(d.reflectionPhases!==undefined){
     if(!Array.isArray(d.reflectionPhases)||d.reflectionPhases.length>20||new Set(d.reflectionPhases.map(p=>p.key)).size!==d.reflectionPhases.length||d.reflectionPhases.some(phase=>!/^reflection[0-9]+$/.test(phase.key)||typeof phase.name!=='string'||!Object.hasOwn(p.frame.ticks,phase.name)))throw new Error('Invalid reflection phases.');
@@ -181,9 +182,18 @@ export function renderPlotSvg({frame,design,view}:PlotSnapshot, preview=false):s
     for(const reflection of b.reflections)if(reflection.twoTheta>=view.x[0]&&reflection.twoTheta<=view.x[1]){
       svg+=`<g data-role="pxrd-bragg-tick" data-hkl="${escape(reflection.hkl)}"><title>${escape(reflection.hkl)}; 2θ ${f(reflection.twoTheta)}°</title>${line(x(reflection.twoTheta),strip.tickTop,x(reflection.twoTheta),strip.tickBottom,b.color,1)}</g>`;
     }
-    // Preserve the on-screen candidate set; smaller export dimensions may hide collisions, never add labels.
-    for(const label of selectBraggLabels(b.labels,view.x,{left:l.left,right:l.right,labelY:strip.labelY},0)){
-      svg+=text(label.x,label.y,label.text,'middle',`data-role="pxrd-hkl-label" font-family="Arial" font-size="${HKL_LABEL_FONT_SIZE}" fill="${b.color}"`);
+    for(const label of visibleHklLabels(b.reflections.filter(r=>r.twoTheta>=view.x[0]&&r.twoTheta<=view.x[1]),b.labelHkls??[],x,l.left,l.right,42,b.selection?[x(b.selection.twoTheta)]:[])){
+      svg+=text(label.x,strip.labelY,formatHkl(label.reflection.hkl),'middle',`data-role="pxrd-hkl-family-label" data-hkl="${escape(label.reflection.hkl)}" font-family="Arial" font-size="${HKL_LABEL_FONT_SIZE}" fill="${b.color}"`);
+    }
+    // Export only the explicitly selected crystallographic reflection.
+    const selected=b.selection;
+    if(selected&&selected.twoTheta>=view.x[0]&&selected.twoTheta<=view.x[1]){
+      const label=selectedHklLabel(selected.hkl,x(selected.twoTheta),l.left,l.right);
+      svg+=`<g data-role="pxrd-hkl-selection" data-hkl="${escape(selected.hkl)}">`;
+      svg+=line(x(selected.twoTheta),strip.tickTop,x(selected.twoTheta),strip.tickBottom,HKL_HIGHLIGHT_COLOR,3);
+      svg+=text(label.x,strip.labelY,label.text,'middle',`data-role="pxrd-hkl-label" font-family="Arial" font-size="${HKL_LABEL_FONT_SIZE}" fill="${HKL_HIGHLIGHT_COLOR}"`);
+      svg+=`<g clip-path="url(#profile-clip)">`+line(x(selected.twoTheta),l.top,x(selected.twoTheta),l.bottom,HKL_HIGHLIGHT_COLOR,.6);
+      svg+=line(x(selected.peakTwoTheta),y(selected.yOffset),x(selected.peakTwoTheta),y(selected.peakIntensity+selected.yOffset),HKL_HIGHLIGHT_COLOR,3)+`</g></g>`;
     }
     svg+='</g>';
   }

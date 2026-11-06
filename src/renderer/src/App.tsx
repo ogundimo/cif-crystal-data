@@ -42,6 +42,7 @@ function AppInner() {
   const [exporting, setExporting] = useState(false);
   const [exportMessage, setExportMessage] = useState<string | null>(null);
   const [searchActive, setSearchActive] = useState(false);
+  const [automaticMatch,setAutomaticMatch]=useState(false);
   const [searchResetSignal, setSearchResetSignal] = useState(0);
   const [answerSetLabel, setAnswerSetLabel] = useState(NO_CRITERIA_LABEL);
   const [databaseEntryCount, setDatabaseEntryCount] = useState<number | null>(null);
@@ -78,6 +79,7 @@ function AppInner() {
     activeSort.current = {};
     setSort({});
     activeFilter.current = null;
+    setAutomaticMatch(false);
     searchRequestId.current += 1;
     setExportMessage(null);
     if (resetSearchForm) setSearchResetSignal((value) => value + 1);
@@ -189,13 +191,14 @@ function AppInner() {
   }
 
   async function handleSearch(filter: SearchFilter) {
-    const hasCriteria =
+    const hasElements =
       filter.slot1.length > 0 ||
       filter.slot2.length > 0 ||
       Boolean(filter.elementSelections?.some((selection) => selection.elements.length || selection.groups.length || selection.periods.length)) ||
       Boolean(filter.elementSelection && (filter.elementSelection.elements.length || filter.elementSelection.groups.length || filter.elementSelection.periods.length)) ||
       (filter.slot3?.length ?? 0) > 0 ||
-      (filter.slot4?.length ?? 0) > 0 ||
+      (filter.slot4?.length ?? 0) > 0;
+    const hasCriteria = hasElements ||
       filter.aMin !== undefined ||
       filter.aMax !== undefined ||
       filter.bMin !== undefined ||
@@ -214,6 +217,7 @@ function AppInner() {
       return;
     }
     const requestId = ++searchRequestId.current;
+    setAutomaticMatch(false);
     setLoadingMore(true);
     try {
       activeFilter.current = filter;
@@ -223,7 +227,8 @@ function AppInner() {
       if (requestId !== searchRequestId.current) return;
       setEntries(result.rows);
       setSearchTotal(result.total);
-      setSelectedEntryId(result.rows[0]?.id ?? null);
+      setSelectedEntryId(hasElements ? null : result.rows[0]?.id ?? null);
+      setAutomaticMatch(hasElements);
       setAnswerSetLabel(`A1 (${result.total} matching)`);
       setSearchActive(true);
     } catch (error) {
@@ -376,7 +381,7 @@ function AppInner() {
       </div>
 
       <ResultsWorkspace
-        searchRevision={searchRequestId.current} loadMatchCandidates={loadMatchCandidates}
+        searchRevision={searchRequestId.current} loadMatchCandidates={loadMatchCandidates} automaticMatch={automaticMatch}
         searchOpen={qsOpen}
         searchPanel={<QuickSearchDialog embedded
         open={qsOpen}

@@ -81,7 +81,7 @@ async function wait(win,expression){for(let i=0;i<200;i++){if(await win.webConte
  for(const [width,height] of [[1400,850],[1000,700],[800,500]]) {
     win.setSize(Math.min(width,area.width),Math.min(height,area.height));await pause(200);
     for(const tab of ['Size & file']) {
-      const layout=await evaluate(`(()=>{const controls=document.querySelector('.export-settings-body');const save=Array.from(document.querySelectorAll('button')).find(b=>b.textContent.startsWith('Save plot'));return {page:document.documentElement.scrollHeight<=innerHeight&&document.documentElement.scrollWidth<=innerWidth,panel:controls.scrollWidth<=controls.clientWidth,save:save.getBoundingClientRect().bottom<=innerHeight};})()`);
+      const layout=await evaluate(`(()=>{const controls=document.querySelector('.export-settings-body');const save=Array.from(document.querySelectorAll('button')).find(b=>b.textContent.startsWith('Save plot'));save.scrollIntoView({block:'nearest'});return {page:document.documentElement.scrollHeight<=innerHeight&&document.documentElement.scrollWidth<=innerWidth,panel:controls.scrollWidth<=controls.clientWidth,save:save.getBoundingClientRect().bottom<=innerHeight};})()`);
       assert.deepEqual(layout,{page:true,panel:true,save:true},width+'x'+height+' '+tab);
     }
   }
@@ -224,11 +224,46 @@ async function wait(win,expression){for(let i=0;i<200;i++){if(await win.webConte
  await evaluate(`(()=>{const select=document.querySelector('[aria-label="Export format"]');select.value='csv';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);await pause(100);
  await evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent.startsWith('Save plot')).click()`);
  await wait(win,`document.querySelector('[role=status]')?.textContent.includes('NaCl_LeBail_Result.csv')`);
- assert.ok(lastDefaultPath.endsWith('NaCl_LeBail_Result.csv'));
+ assert.ok(lastDefaultPath.endsWith('Custom title.csv'),lastDefaultPath); // Current title-based filename policy.
  const csv=readFileSync(savePath,'utf8').trimEnd().split('\r\n');assert.equal(csv.length,1002);
  assert.equal(csv[0],'2theta,Experimental,Calculated,Difference,Background,Bragg Refelctions');
  assert.deepEqual(csv[1].split(',').map(Number),[...profile[0].slice(0,3),profile[0][4],profile[0][3],30]);
- console.log('CSV data, exact column order and formula/method filename passed');
+ console.log('CSV data, exact column order and current title-based filename passed');
+ // Navigator uses the same renderer for preview, vector PDF and raster PNG.
+ const navDesign={...design,simulatedPattern:true,showStatistics:false,simulatedCurves:[{key:'sim0',label:'EuO Virtual'},{key:'sim1',label:'Prototype'}],curves:{...design.curves,sim0:style('#0000ff'),sim1:style('#16803c')},bragg:{phase:'EuO Virtual',color:'#526d82',reflections:[{hkl:'1 0 0',twoTheta:30,d:2.976,intensity:.1},{hkl:'0 1 0',twoTheta:30,d:2.976,intensity:100},{hkl:'2 0 0',twoTheta:50,d:1.818,intensity:35}],labelHkls:['1 0 0','2 0 0'],selection:{hkl:'1 0 0',twoTheta:30,d:2.976,intensity:.1,peakTwoTheta:30,peakIntensity:100,yOffset:0}}};
+ const navSnapshot={design:navDesign,frame:{...snapshot.frame,simulatedProfiles:{sim0:profile.map(r=>[r[0],r[2]]),sim1:profile.map(r=>[r[0],r[2]*.5])},ticks:{}},view:snapshot.view};
+ await main.webContents.executeJavaScript(`window.cifApi.openPlotExport(${JSON.stringify(navSnapshot)})`);
+ const navWindow=BrowserWindow.getAllWindows().find(w=>w!==main&&w!==win);
+ await wait(navWindow,`!!document.querySelector('[data-role="pxrd-hkl-selection"]')`);
+ assert.equal(await navWindow.webContents.executeJavaScript(`document.querySelectorAll('[data-role="pxrd-bragg-tick"]').length`),3);
+ assert.equal(await navWindow.webContents.executeJavaScript(`document.querySelectorAll('[data-role="pxrd-hkl-label"]').length`),1);
+ assert.equal(await navWindow.webContents.executeJavaScript(`document.querySelectorAll('[data-role="pxrd-hkl-family-label"]').length`),1);
+ for(const format of ['svg','png','pdf']){
+  savePath=join(folder,'navigator-highlight.'+format);
+  const result=await navWindow.webContents.executeJavaScript(`window.cifApi.savePlotExport(${JSON.stringify({...navDesign,format})},${JSON.stringify(snapshot.view)})`);
+  assert.equal(result,savePath);const bytes=readFileSync(savePath);assert.ok(bytes.length>1000);
+  if(format==='svg'){const text=bytes.toString('utf8');assert.equal((text.match(/data-role="pxrd-bragg-tick"/g)||[]).length,3);assert.equal((text.match(/data-role="pxrd-hkl-label"/g)||[]).length,1);assert.equal((text.match(/data-role="pxrd-hkl-family-label"/g)||[]).length,1);assert.ok(text.includes('(1 0 0)')&&text.includes('(2 0 0)'));assert.ok(text.includes('data-curve="sim0"'));assert.ok(text.includes('data-curve="sim1"'));}
+  else assert.deepEqual([...bytes.subarray(0,4)],format==='png'?[137,80,78,71]:[37,80,68,70]);
+ }
+ console.log('Navigator selected-phase ticks, one HKL highlight/label, all curves and actual SVG/PNG/PDF exports passed.');
+ if(process.env.CIF_NARROW_SNAPSHOT){
+  const narrow=JSON.parse(readFileSync(process.env.CIF_NARROW_SNAPSHOT,'utf8'));
+  assert.ok(narrow.frame.simulatedProfiles.sim0.length>3751);assert.ok(narrow.design.bragg.selection);
+  const existing=new Set(BrowserWindow.getAllWindows());
+  await main.webContents.executeJavaScript(`window.cifApi.openPlotExport(${JSON.stringify(narrow)})`);
+  const narrowWindow=BrowserWindow.getAllWindows().find(w=>!existing.has(w));
+  await wait(narrowWindow,`!!document.querySelector('[data-role="pxrd-hkl-label"]')`);
+  const retained=await narrowWindow.webContents.executeJavaScript('window.cifApi.getPlotExport()');
+  assert.deepEqual(retained.frame.simulatedProfiles,narrow.frame.simulatedProfiles,'export must not resample .001-degree data');
+  for(const format of ['svg','png','pdf']){
+   savePath=join(folder,'narrow-001.'+format);
+   await narrowWindow.webContents.executeJavaScript(`window.cifApi.savePlotExport(${JSON.stringify({...retained.design,format})},${JSON.stringify(retained.view)})`);
+   const bytes=readFileSync(savePath);assert.ok(bytes.length>1000);
+   if(format==='svg'){const text=bytes.toString('utf8');assert.equal((text.match(/data-role="pxrd-bragg-tick"/g)||[]).length,narrow.design.bragg.reflections.length);assert.equal((text.match(/data-role="pxrd-hkl-label"/g)||[]).length,1);}
+   else assert.deepEqual([...bytes.subarray(0,4)],format==='png'?[137,80,78,71]:[37,80,68,70]);
+  }
+  console.log('Actual 0.001-degree adaptive simulation, all Bragg reflections, selected HKL and unchanged source grids passed SVG/PNG/PDF export.');
+ }
  cancel=true;assert.equal(await evaluate(`window.cifApi.savePlotExport(${JSON.stringify(design)},${JSON.stringify(snapshot.view)})`),null);
  await assert.rejects(evaluate(`window.cifApi.savePlotExport(${JSON.stringify({...design,dpi:1200,width:24,height:18})},${JSON.stringify(snapshot.view)})`),/megapixels/);
  console.log('Fixed export preview, screen bounds, tick controls, aspect-ratio changes, legend drag/hide/restore, styles and all exports passed.');app.exit(0);

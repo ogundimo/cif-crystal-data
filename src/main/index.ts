@@ -19,7 +19,8 @@ import { splitCifDataBlocks } from '../parser/cifParser';
 import { resolvePublication } from './publicationResolver';
 import { getExperimental, registerRefinementHandlers } from './refinement';
 import { registerPlotExportHandlers } from './plotExport';
-import { screenWindowBounds,keepWindowOnScreen } from './windowBounds';
+import { movableWindowBounds,recoverMovableWindow } from './windowBounds';
+import type { Rectangle } from 'electron';
 import { storedStructureCif } from './refinementSource';
 import { XRAY_WAVELENGTHS, REFINEMENT_METHODS, METHOD_LABELS, type RefinementMethod } from '../shared/refinement';
 
@@ -35,6 +36,7 @@ let dbReady: Promise<DbModule> | null = null;
 let dataMutationInFlight: 'import' | 'refresh' | 'clear' | null = null;
 let lastDatabaseErrorMessage: string | null = null;
 const refinementWindows = new Map<string, BrowserWindow>();
+let refinementBounds:Rectangle|undefined;
 
 async function readCifDataBlock(sourcePath: string, blockIndex: number): Promise<string> {
   const text = await readFile(sourcePath, 'utf8');
@@ -89,6 +91,20 @@ function createWindow(): void {
       contextIsolation: true,
       nodeIntegration: false
     }
+  });
+
+  let detachedBounds:Rectangle|undefined;
+  win.webContents.setWindowOpenHandler(({url,frameName})=>{
+    if(url!=='about:blank'||frameName!=='xray-structure-editor')return {action:'deny'};
+    return {action:'allow',overrideBrowserWindowOptions:{
+      ...movableWindowBounds(760,540,360,240,win,detachedBounds),
+      title:'Edit Structure — X-ray Suite',autoHideMenuBar:true,backgroundColor:'#f3f3f3'
+    }};
+  });
+  win.webContents.on('did-create-window',child=>{
+    child.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+    child.webContents.on('will-navigate',event=>event.preventDefault());
+    recoverMovableWindow(child,360,240,bounds=>{detachedBounds=bounds;});
   });
 
   if (process.env.ELECTRON_RENDERER_URL) {
@@ -153,11 +169,11 @@ app.whenReady().then(() => {
     };
     const win = new BrowserWindow({
       title: METHOD_LABELS[method] + ' Refinement — X-ray Suite',
-      ...screenWindowBounds(1400,850,700,500,BrowserWindow.fromWebContents(_event.sender)),
+      ...movableWindowBounds(1400,850,700,500,BrowserWindow.fromWebContents(_event.sender),refinementBounds),
       autoHideMenuBar: true, backgroundColor: '#f3f3f3',
       webPreferences: { preload: join(__dirname, '../preload/index.cjs'), contextIsolation: true, nodeIntegration: false }
     });
-    keepWindowOnScreen(win,700,500);
+    recoverMovableWindow(win,700,500,bounds=>{refinementBounds=bounds;});
     refinementWindows.set(windowKey, win);
     win.on('closed', () => refinementWindows.delete(windowKey));
     try {

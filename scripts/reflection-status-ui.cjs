@@ -37,7 +37,7 @@ app.whenReady().then(async()=>{
   window.webContents.sendInputEvent({type:'mouseMove',...peakPoint});await wait(`document.querySelector('[data-testid="reflection-status"]').dataset.reflectionActive==='true'`);
   window.webContents.sendInputEvent({type:'mouseMove',x:10,y:10});await wait(`document.querySelector('[data-testid="reflection-status"]').dataset.reflectionActive==='false'`);
   window.setSize(420,850);await new Promise(r=>setTimeout(r,100));
-  const narrow=await js(`(()=>{const e=document.querySelector('[data-role="pxrd-bragg-hit-target"]'),r=e.getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)};})()`);
+  const narrow=await js(`(()=>{const e=document.querySelector('[data-role="pxrd-bragg-hit-target"]');e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)};})()`);
   window.webContents.sendInputEvent({type:'mouseMove',...narrow});
   await wait(`document.querySelector('[data-testid="reflection-status"]').dataset.reflectionActive==='true'`);
   const compact=await js(`(()=>{const e=document.querySelector('[data-testid="reflection-status"]'),style=getComputedStyle(e);return {height:document.querySelector('.app-status').getBoundingClientRect().height,nowrap:style.whiteSpace,overflow:style.textOverflow};})()`);

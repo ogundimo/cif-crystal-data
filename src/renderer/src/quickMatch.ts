@@ -90,8 +90,8 @@ export function updatePhaseQuickMatch<T extends { id: number; quickMatch: QuickM
   return patterns.map(pattern => pattern.id === id ? { ...pattern, quickMatch: value } : pattern);
 }
 
-export function quickMatchPattern(entry: EntryRow, original: PxrdPeak[], value: QuickMatch, fwhm: number) {
+export function quickMatchPattern(entry: EntryRow, original: PxrdPeak[], value: QuickMatch, fwhm: number, adaptiveProfile = true) {
   const lattice = adjustedPeaks(entry, original, value);
   return { peaks: lattice.map(peak => ({ ...peak, twoTheta: peak.twoTheta + value.offset })),
-    profile: createPxrdProfile(lattice, fwhm).map(point => ({ ...point, twoTheta: point.twoTheta + value.offset })) };
+    profile: createPxrdProfile(lattice, fwhm, .02, adaptiveProfile).map(point => ({ ...point, twoTheta: point.twoTheta + value.offset })) };
 }
