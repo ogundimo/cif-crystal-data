@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import ResultsWorkspace from './components/ResultsWorkspace';
+import { startupTiming } from './startupTiming';
 import ReflectionStatus from './components/ReflectionStatus';
 import QuickSearchDialog from './components/QuickSearchDialog';
 import ImportResultsPanel from './components/ImportResultsPanel';
@@ -33,6 +34,11 @@ function AppInner() {
   const [entries, setEntries] = useState<EntryRow[]>([]);
   const [selectedEntryId, setSelectedEntryId] = useState<number | null>(null);
   const [qsOpen, setQsOpen] = useState(true);
+  const [structureEditing, setStructureEditing] = useState(false);
+  const handleStructureEditingChange = useCallback((editing: boolean, destination?: 'results') => {
+    setStructureEditing(editing);
+    setQsOpen(!editing && destination !== 'results');
+  }, []);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [importProgress, setImportProgress] = useState<ImportProgress | null>(null);
   const [importing, setImporting] = useState(false);
@@ -86,6 +92,14 @@ function AppInner() {
   }, []);
 
   useEffect(() => {
+    if (!window.xrayStartupTiming) return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => startupTiming('workspace.painted'));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  useEffect(() => {
     refreshDatabaseCount();
   }, [refreshDatabaseCount]);
 
@@ -97,7 +111,11 @@ function AppInner() {
       try {
         const folder = await window.cifApi.getImportFolder();
         setImportFolder(folder);
-        if (!folder) return;
+        if (!folder) {
+          startupTiming('index.noSavedFolder');
+          return;
+        }
+        startupTiming('index.requested');
 
         setRefreshing(true);
         setImportProgress(null);
@@ -105,10 +123,12 @@ function AppInner() {
         if (result.importedCount > 0 || result.failures.length > 0) setImportResult(result);
         await refreshDatabaseCount();
       } catch (error) {
+        startupTiming('index.error');
         showApiError('scan the saved CIF folder at startup', error);
       } finally {
         setRefreshing(false);
         setImportProgress(null);
+        startupTiming('index.startupFinished');
       }
     }
 
@@ -152,11 +172,6 @@ function AppInner() {
       setRefreshing(false);
       setImportProgress(null);
     }
-  }
-
-  function handleResetSearch() {
-    setApiError(null);
-    clearAnswerSet(true);
   }
 
   async function handleClearCifs() {
@@ -309,16 +324,9 @@ function AppInner() {
     <div className="mx-auto flex h-screen max-w-full flex-col overflow-hidden bg-mica">
       <div className="app-toolbar flex items-center gap-1.5 border-b border-stroke px-2.5 py-1.5" role="toolbar" aria-label="Application actions">
         <div className="toolbar-group" role="group" aria-label="Search">
-          <button className="btn-w32 flex items-center gap-1.5 px-2.5" title="Edit search criteria" onClick={() => setQsOpen(true)}>
+          <button className="btn-w32 flex items-center gap-1.5 px-2.5 aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-blue-300" title="Edit search criteria"
+            aria-pressed={!structureEditing} onClick={() => { setStructureEditing(false); setQsOpen(true); }}>
             <span aria-hidden="true">&#128269;</span> Quick search
-          </button>
-          <button
-            className="btn-w32 flex items-center gap-1.5 px-2.5 disabled:cursor-not-allowed disabled:border-[#cfcfcf] disabled:bg-[#ededed] disabled:text-[#8a8a8a] disabled:opacity-70"
-            title={searchActive ? 'Clear the current search criteria and results' : 'No active search to reset'}
-            onClick={handleResetSearch}
-            disabled={!searchActive}
-          >
-            <span aria-hidden="true">↺</span> Reset search
           </button>
         </div>
         <div className="mx-1.5 h-6 w-px bg-stroke-strong" aria-hidden="true" />
@@ -359,7 +367,7 @@ function AppInner() {
             <ImportProgressIndicator progress={importProgress} />
           )}
           <button
-            className="btn-w32 flex items-center gap-1.5 px-2.5 text-[#c42b1c]"
+            className="btn-w32 btn-danger flex items-center gap-1.5 px-2.5"
             onClick={handleClearCifs}
             disabled={importing || refreshing || clearing}
             title="Remove all imported entries from the local database"
@@ -381,10 +389,12 @@ function AppInner() {
       </div>
 
       <ResultsWorkspace
+        structureEditing={structureEditing}
+        onStructureEditingChange={handleStructureEditingChange}
         searchRevision={searchRequestId.current} loadMatchCandidates={loadMatchCandidates} automaticMatch={automaticMatch}
         searchOpen={qsOpen}
         searchPanel={<QuickSearchDialog embedded
-        open={qsOpen}
+        open={qsOpen && !structureEditing}
         onClose={() => setQsOpen(false)}
         onSearch={handleSearch}
         resetSignal={searchResetSignal}

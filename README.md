@@ -17,6 +17,11 @@ npm start
 This starts the Electron app with a live-reloading renderer. `npm run dev` is an alias
 for the same development command.
 
+On Windows, use the installed app from the Setup installer for regular launches.
+The portable executable extracts a fresh copy of the bundle before opening the
+app. See [STARTUP_PERFORMANCE.md](STARTUP_PERFORMANCE.md) for measured launch
+times and the startup trace option.
+
 ## Importing CIF files
 
 Click **Import CIFs...** in the toolbar, then choose a folder in the native folder picker.

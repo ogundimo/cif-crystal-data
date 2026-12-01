@@ -14,8 +14,14 @@ const api: CifApi = {
   savePlotExport: (design, view) => ipcRenderer.invoke('cif:savePlotExport', design, view),
   openManual: () => ipcRenderer.invoke('cif:openManual'),
   startRietxGui: input => ipcRenderer.invoke('cif:startRietxGui', input),
+  reopenRietxGui: () => ipcRenderer.invoke('cif:reopenRietxGui'),
+  onRietxGuiExit: listener => {
+    const handler: Parameters<typeof ipcRenderer.on>[1] = (_event, exit) => listener(exit);
+    ipcRenderer.on('cif:rietxGuiExit', handler);
+    return () => ipcRenderer.removeListener('cif:rietxGuiExit', handler);
+  },
   setRietxDispersion: policy => ipcRenderer.invoke('cif:setRietxDispersion', policy),
-  openRietxWorkFolder: () => ipcRenderer.invoke('cif:openRietxWorkFolder'),
+  rietxFileAction: action => ipcRenderer.invoke('cif:rietxFileAction', action),
   rietxGuiPlot: () => ipcRenderer.invoke('cif:rietxGuiPlot'),
   openRefinementWindow: (entryId, method, experimentalId, wavelength, entryIds) => ipcRenderer.invoke('cif:openRefinementWindow', entryId, method, experimentalId, wavelength, entryIds),
   importRefinementCheckpoint: () => ipcRenderer.invoke('cif:importRefinementCheckpoint'),
@@ -58,4 +64,8 @@ const api: CifApi = {
 
 contextBridge.exposeInMainWorld('cifApi', api);
 
-
+if (process.env.XRAY_SUITE_STARTUP_TRACE === '1') {
+  const mark = (stage: string) => ipcRenderer.send('cif:startupTiming', stage, performance.timeOrigin + performance.now());
+  contextBridge.exposeInMainWorld('xrayStartupTiming', mark);
+  mark('renderer.preload');
+}

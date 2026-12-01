@@ -1,0 +1,13 @@
+{
+  "mode": "rietveld",
+  "policy": {
+    "mode": "table",
+    "overrides": []
+  },
+  "wavelengthsAngstrom": [
+    1.5406
+  ],
+  "issues": [],
+  "warnings": [],
+  "runtime": "rietx 1.4.0"
+}

@@ -6,8 +6,11 @@ import PxrdPattern from './PxrdPattern';
 import { useSimulatedPatterns } from '../useSimulatedPatterns';
 import { useAutoMatch } from '../useAutoMatch';
 import DataGrid, { type EmptyResultsMessage } from './DataGrid';
+import LiveStructureView from './LiveStructureView';
 
 interface Props {
+  structureEditing: boolean;
+  onStructureEditingChange: (editing: boolean, destination?: 'results') => void;
   searchRevision?: number;
   automaticMatch?: boolean;
   loadMatchCandidates?: (signal: AbortSignal) => Promise<EntryRow[]>;
@@ -26,10 +29,12 @@ interface Props {
 }
 const validPercent = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 10 && value <= 90;
 
-export default function ResultsWorkspace({ searchRevision = 0, automaticMatch=false, loadMatchCandidates, searchPanel, searchOpen = false, emptyMessage, rows, selectedId, onSelect, totalRows, loadingMore, onLoadMore, onSortChange, sortColumn, sortDirection }: Props) {
+export default function ResultsWorkspace({ structureEditing, onStructureEditingChange, searchRevision = 0, automaticMatch=false, loadMatchCandidates, searchPanel, searchOpen = false, emptyMessage, rows, selectedId, onSelect, totalRows, loadingMore, onLoadMore, onSortChange, sortColumn, sortDirection }: Props) {
   const workspaceRef = useRef<HTMLDivElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
   const simulationState = useSimulatedPatterns();
+  const [editorHost, setEditorHost] = useState<HTMLDivElement | null>(null);
+  const editingPhase = simulationState.patterns.find(pattern => pattern.id === simulationState.activeId) ?? simulationState.patterns[0];
   const matching = useAutoMatch(rows, totalRows ?? rows.length, simulationState, searchRevision, loadMatchCandidates, automaticMatch);
   const [selectionRevision, setSelectionRevision] = useState(0);
   const [searchHeight, setSearchHeight] = useLayoutPreference('search-height-v4', 50, validPercent);
@@ -75,7 +80,7 @@ export default function ResultsWorkspace({ searchRevision = 0, automaticMatch=fa
   }
   return <div ref={workspaceRef} data-testid="results-workspace" className="grid min-h-0 flex-1 pb-2"
     style={{gridTemplateRows:`minmax(0, ${height}fr) 6px minmax(0, ${100-height}fr)`}}>
-    <div ref={topRef} className="grid min-h-0 min-w-0 overflow-hidden" style={{gridTemplateColumns:searchOpen ? undefined : `minmax(0, ${tableWidth}fr) 6px minmax(0, ${100-tableWidth}fr)`}}>
+    <div ref={topRef} className={structureEditing ? 'hidden' : 'grid min-h-0 min-w-0 overflow-hidden'} style={{gridTemplateColumns:searchOpen ? undefined : `minmax(0, ${tableWidth}fr) 6px minmax(0, ${100-tableWidth}fr)`}}>
       <div className={searchOpen ? 'min-h-0 min-w-0' : 'hidden'}>{searchPanel}</div>
       {!searchOpen && <>
         <div id="results-band" className="flex min-h-0 min-w-0 flex-col overflow-hidden">
@@ -100,12 +105,20 @@ export default function ResultsWorkspace({ searchRevision = 0, automaticMatch=fa
             onSortChange={onSortChange && !(automaticMatch&&matching.dataset) ? (column, direction) => {matching.clear();onSortChange(column, direction);} : undefined} sortColumn={matching.ranking ? undefined : sortColumn} sortDirection={sortDirection} />
         </div>
         {divider(true)}
-        {selectedEntry ? <CompoundInfoPanel entry={selectedEntry} /> : <div className="p-4 text-text-dim">Select a search result to see sample details and its crystal structure.</div>}
+        {selectedEntry ? <CompoundInfoPanel entry={selectedEntry} viewerEnabled={!structureEditing} /> : <div className="p-4 text-text-dim">Select a search result to see sample details and its crystal structure.</div>}
       </>}
+    </div>
+    <div data-testid="structure-editing-workspace" aria-label="Structure Editing Mode"
+      className={structureEditing ? 'grid min-h-0 grid-cols-[minmax(0,66fr)_minmax(0,34fr)] gap-2 overflow-hidden px-2 pt-2' : 'hidden'}>
+      <div ref={setEditorHost} aria-label="Integrated structure editor" className="min-h-0 min-w-0 rounded-lg border border-stroke bg-white">
+        <p className="p-3 text-text-dim [&:has(+*)]:hidden">The structure editor is open in a separate window.</p>
+      </div>
+      {structureEditing && editingPhase && <LiveStructureView phase={editingPhase} />}
     </div>
     {divider(false)}
     <div id="pxrd-band" className="grid min-h-0 min-w-0 px-2">
-      <PxrdPattern entry={awaitingAutomaticSelection?undefined:selectedEntry} simulationState={simulationState} selectionRevision={selectionRevision} matchResults={matching.scores} />
+      <PxrdPattern entry={awaitingAutomaticSelection?undefined:selectedEntry} simulationState={simulationState} selectionRevision={selectionRevision} matchResults={matching.scores}
+        structureEditing={structureEditing} onStructureEditingChange={onStructureEditingChange} editorHost={editorHost} />
     </div>
   </div>;
 }

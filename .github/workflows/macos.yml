@@ -2,7 +2,7 @@ name: Build macOS installers
 
 on:
   push:
-    branches: [codex/version-4-build]
+    branches: [codex/version-4-build, codex/xray-suite-4.0.0-macos]
   workflow_dispatch:
     inputs:
       signed:
@@ -62,37 +62,46 @@ jobs:
       - run: npm test
       - run: npm run test:refinement
       - run: npm run package:mac
-      - name: Verify the packaged runtime and application
+        id: package
+      - name: Mount the DMG and verify the installed application
         env:
           TARGET_ARCH: ${{ matrix.arch }}
+          SIGNED: ${{ inputs.signed }}
         run: |
-          if [ "$TARGET_ARCH" = arm64 ]; then
-            APP='release/mac-arm64/X-ray Suite.app'
-          else
-            APP='release/mac/X-ray Suite.app'
-          fi
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          WORK=$(mktemp -d)
+          MOUNT="$WORK/mount"
+          mkdir "$MOUNT" "$WORK/Applications"
+          hdiutil attach -readonly -nobrowse -mountpoint "$MOUNT" "release/X-ray-Suite-$VERSION-mac-$TARGET_ARCH.dmg"
+          trap 'hdiutil detach "$MOUNT"' EXIT
+          test "$(readlink "$MOUNT/Applications")" = /Applications
+          APP="$WORK/Applications/X-ray Suite.app"
+          ditto "$MOUNT/X-ray Suite.app" "$APP"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Contents/Info.plist")" = com.cif.crystaldata
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Contents/Info.plist")" = "$VERSION"
+          MACH_ARCH="$TARGET_ARCH"
+          if [ "$TARGET_ARCH" = x64 ]; then MACH_ARCH=x86_64; fi
+          lipo "$APP/Contents/MacOS/X-ray Suite" -verify_arch "$MACH_ARCH"
+          lipo "$APP/Contents/Resources/rietx-runtime/python/bin/python3" -verify_arch "$MACH_ARCH"
           codesign --verify --deep --strict --verbose=2 "$APP"
-          "$APP/Contents/Resources/rietx-runtime/python/bin/python3" -I "$APP/Contents/Resources/engine/refinement.py" --check
-          mkdir -p .tools/refinement-ui-test/cifs
-          "$APP/Contents/Resources/rietx-runtime/python/bin/python3" -I engine/test_refinement.py --fixture .tools/refinement-ui-test/fixture.json
-          node --input-type=module -e 'import fs from "node:fs"; const fixture=JSON.parse(fs.readFileSync(".tools/refinement-ui-test/fixture.json", "utf8")); fs.writeFileSync(".tools/refinement-ui-test/cifs/nacl.cif",fixture.cifText);'
-          node scripts/packaged-smoke.mjs "$APP/Contents/MacOS/X-ray Suite" .tools/refinement-ui-test/cifs --refinement
-      - name: Verify notarization
-        if: inputs.signed
-        env:
-          TARGET_ARCH: ${{ matrix.arch }}
-        run: |
-          if [ "$TARGET_ARCH" = arm64 ]; then APP='release/mac-arm64/X-ray Suite.app'; else APP='release/mac/X-ray Suite.app'; fi
-          xcrun stapler validate "$APP"
-          spctl --assess --type execute --verbose=2 "$APP"
+          PYTHONDONTWRITEBYTECODE=1 NUMBA_CACHE_DIR="$WORK/numba-cache" \
+            "$APP/Contents/Resources/rietx-runtime/python/bin/python3" -s "$APP/Contents/Resources/engine/refinement.py" --check
+          node scripts/packaged-smoke.mjs "$APP/Contents/MacOS/X-ray Suite" --native-tutorial
+          if [ "$SIGNED" = true ]; then
+            xcrun stapler validate "$APP"
+            spctl --assess --type execute --verbose=2 "$APP"
+          fi
       - name: Generate checksums
+        if: always() && steps.package.outcome == 'success'
         run: |
           cd release
           shasum -a 256 ./*.dmg ./*.zip > SHA256SUMS-mac-${{ matrix.arch }}.txt
       - name: Retain installers
+        if: always() && steps.package.outcome == 'success'
         uses: actions/upload-artifact@v6
         with:
-          name: X-ray-Suite-mac-${{ matrix.arch }}
+          name: X-ray-Suite-mac-${{ matrix.arch }}-${{ inputs.signed && 'signed' || 'unsigned-test' }}
           path: |
             release/*.dmg
             release/*.zip

@@ -26,6 +26,12 @@ app.whenReady().then(async()=>{
   }finally{if(!win.isDestroyed())win.destroy();}
  }
  const measured=(element='Eu',wavelength=1.5406)=>[{element,fp:-1,fpp:1,wavelengths:[wavelength],provenance:'SYNTHETIC UI TEST ONLY; not physical measured factors'}];
+ const openPolicyPanel=async({js,wait})=>{
+  // This fixture uses a same-origin stand-in for the bundled RietX iframe.
+  await wait(`document.querySelector('iframe').contentWindow.location.href.startsWith(location.origin)`);
+  await js(`document.querySelector('iframe').contentWindow.eval("parent.postMessage({type:'cif-open-dispersion',left:50,bottom:25},location.origin)");void 0;`);
+  await wait(`!!document.querySelector('[aria-labelledby="dispersion-policy-title"]:popover-open')`);
+ };
  await scenario('Eu/Cu warning, compact layout and collapsed diagnostics',async({js,disabled,count,capture})=>{
   assert.equal(await js(`document.querySelector('h1').textContent`),'X-ray Absorption-Edge Warning');
   for(const [testid,value] of [['edge-element','Eu'],['edge-phase','B₂Eu₆S₁₄Si₂'],['edge-energy','8.0478 keV'],['edge-wavelength','1.5406 Å']])assert.ok((await js(`document.querySelector('[data-testid="${testid}"]').textContent`)).includes(value));
@@ -44,6 +50,8 @@ app.whenReady().then(async()=>{
   assert.ok(await js(`document.body.textContent.includes('Multi-line sources are blocked')`));
   await click();await wait(`!!document.querySelector('iframe')`);
   assert.deepEqual(await js(`window.dispersionRecoveryFixture.requests[1].dispersion`),{mode:'calculated',overrides:[]});
+  await openPolicyPanel({js,wait});
+  assert.equal(await js(`document.querySelector('#dispersion-policy-title').textContent`),'X-ray source dispersion policy: calculated');
  });
  await scenario('multi-line recovery keeps calculated disabled',async({js,disabled})=>{
   assert.equal(await disabled(),true);
@@ -85,8 +93,14 @@ app.whenReady().then(async()=>{
   await capture('eu-approximation.png');
   await js(`document.querySelector('[aria-label="Confirm neglecting anomalous dispersion"]').click()`);assert.equal(await disabled(),false);await click();await wait(`!!document.querySelector('iframe')`);
   assert.equal(await js(`window.dispersionRecoveryFixture.requests[1].dispersion.mode`),'neglect');
-  await select('Anomalous dispersion policy','table');await js(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Apply source policy').click()`);
+  await openPolicyPanel({js,wait});
+  assert.equal(await js(`document.querySelector('#dispersion-policy-title').textContent`),'X-ray source dispersion policy: neglect');
+  assert.match(await js(`document.querySelector('[aria-labelledby="dispersion-policy-title"]').innerText`),/entire source/);
+  await select('Anomalous dispersion policy','table');
+  assert.match(await js(`document.querySelector('#dispersion-policy-title').textContent`),/neglect$/);
+  await js(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Apply source policy').click()`);
   await wait(`window.dispersionRecoveryFixture.policyUpdates.length===1`);assert.equal(await js(`window.dispersionRecoveryFixture.policyUpdates[0].mode`),'table');
+  await wait(`document.querySelector('#dispersion-policy-title').textContent.endsWith(': table')`);
  });
  await scenario('unsupported standard Rietveld remains blocked',async({js,click,disabled,count,select})=>{
   await select('Anomalous dispersion policy','table');

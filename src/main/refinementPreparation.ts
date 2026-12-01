@@ -24,7 +24,7 @@ export async function loadRefinementPhases(ids:number[],getCif:(id:number)=>Prom
   return sources;
 }
 export function parsePreparationFailure(line:string):RefinementPreparationFailure|undefined {
-  const prefix=['CIF_PREPARATION_ERROR ','DISPERSION_PREFLIGHT_ERROR '].find(prefix=>line.startsWith(prefix));
+  const prefix=['CIF_PREPARATION_ERROR ','DISPERSION_PREFLIGHT_ERROR ','RIETX_RECOVERY_ERROR ','RIETX_ARCHIVE_ERROR '].find(prefix=>line.startsWith(prefix));
   if(!prefix) return;
   try {
     const data=JSON.parse(line.slice(prefix.length));

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { startupTiming } from './startupTiming';
 import type { DiffractionInput, EntryRow } from '../../shared/types';
 import { matchSessionKey, type MatchResult, type MatchStats, type ProcessedExperimental } from './autoMatch';
 import type { PxrdPeak, PxrdProfilePoint } from './pxrd';
@@ -33,7 +34,9 @@ export function useAutoMatch(rows:EntryRow[],total:number,state:SimulatedPattern
       const all=loadCandidates ? await loadCandidates(controller.signal) : rows;
       if(!valid()) return;
       if(all.length!==total) throw new Error('The complete search result set could not be loaded. Run the search again.');
+      startupTiming('worker.autoMatch.begin');
       const instance=new Worker(new URL('./autoMatch.worker.ts',import.meta.url),{type:'module'});worker.current=instance;
+      if (window.xrayStartupTiming) instance.addEventListener('message', () => startupTiming('worker.autoMatch.firstMessage'), { once: true });
       const entriesById=new Map(all.map(entry=>[entry.id,entry]));
       const inputs=new Map<number,DiffractionInput>();
       instance.onerror=event=>{if(valid()){setError({key:runKey,text:event.message||'Auto Match worker failed.'});cancel();}};

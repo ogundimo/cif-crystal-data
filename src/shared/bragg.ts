@@ -7,9 +7,10 @@ export interface BraggReflection { hkl:string; twoTheta:number; d:number|null; i
 export const HKL_HIGHLIGHT_COLOR = '#b45309';
 export interface BraggSelection extends BraggReflection { peakTwoTheta:number; peakIntensity:number; yOffset:number }
 export interface BraggStripSnapshot { phase:string; color:string; reflections:BraggReflection[]; labelHkls?:string[]; selection?:BraggSelection }
-export function braggStripLayout(axisBottom:number) {
- const top=axisBottom-BRAGG_STRIP_HEIGHT;
- return {top,bottom:axisBottom,tickTop:top+3,tickBottom:top+12,labelY:top+27,profileBottom:top-BRAGG_PROFILE_GAP};
+export interface BraggPhaseSnapshot extends BraggStripSnapshot { curveKey:string }
+export function braggStripLayout(axisBottom:number,height=BRAGG_STRIP_HEIGHT) {
+ const top=axisBottom-height;
+ return {top,bottom:axisBottom,tickTop:top+3,tickBottom:top+12,labelY:Math.min(top+27,axisBottom-3),profileBottom:top-BRAGG_PROFILE_GAP};
 }
 export function formatHkl(hkl:string,compact=false):string {
  const indices=hkl.trim().split(/\s+/);

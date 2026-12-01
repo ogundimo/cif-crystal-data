@@ -1,6 +1,7 @@
 /// <reference types="electron-vite/node" />
 
 import createImportWorker from './importWorker?nodeWorker';
+import { startupTiming, startupTracing } from './startupTiming';
 import type { ImportProgress, ImportResult } from '../shared/types';
 import type { ImportWorkerData, ImportWorkerMessage } from './importWorkerProtocol';
 
@@ -20,7 +21,10 @@ export function runImportWorker(
   onProgress?: (progress: ImportProgress) => void
 ): Promise<ImportResult> {
   const workerData: ImportWorkerData = { rootDir, userDataPath };
+  startupTiming('index.worker.begin');
   const worker = createImportWorker({ workerData });
+  if (startupTracing) worker.once('online', () => startupTiming('index.worker.online'));
+  let firstProgress = true;
 
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -28,6 +32,10 @@ export function runImportWorker(
     worker.on('message', (message: ImportWorkerMessage) => {
       if (settled) return;
       if (message.type === 'progress') {
+        if (firstProgress) {
+          startupTiming('index.enumerated', { files: message.progress.total });
+          firstProgress = false;
+        }
         try {
           onProgress?.(message.progress);
         } catch (error) {
@@ -38,14 +46,18 @@ export function runImportWorker(
         return;
       }
       settled = true;
-      if (message.type === 'result') resolve(message.result);
-      else reject(new ImportWorkerError(message.error, message.phase));
+      if (message.type === 'result') {
+        const { total, importedCount, skippedCount, failures } = message.result;
+        startupTiming('index.end', { files: total, importedCount, skippedCount, failures: failures.length });
+        resolve(message.result);
+      } else reject(new ImportWorkerError(message.error, message.phase));
     });
     worker.once('error', (error) => {
       settled = true;
       reject(error);
     });
     worker.once('exit', (code) => {
+      startupTiming('index.worker.exit', { code });
       if (!settled && code !== 0) reject(new Error(`Import worker exited with code ${code}`));
       else if (!settled) reject(new Error('Import worker exited without returning a result'));
     });

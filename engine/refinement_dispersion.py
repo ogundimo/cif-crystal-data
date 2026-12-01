@@ -220,7 +220,10 @@ def install_session(session,folder):
     session.params_patch=guarded_params
     export=session.export
     def guarded_export(kind,body):
-        report=check();result=export(kind,body);annotate_export(result['path'],report);return result
+        report=check()
+        if hasattr(session,'export_desktop'):
+            return session.export_desktop(kind,body,lambda path:annotate_export(path,report))
+        result=export(kind,body);annotate_export(result['path'],report);return result
     session.export=guarded_export
     def update_policy(_session,_query,body):
         session._require_idle();candidate=copy.deepcopy(project().refinement.instrument)

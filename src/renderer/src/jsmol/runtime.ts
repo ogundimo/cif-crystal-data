@@ -37,6 +37,7 @@ interface DeferredJmolApplet {
 }
 
 let appletSequence = 0;
+let scriptSequence = 0;
 
 declare global {
   interface Window {
@@ -48,6 +49,7 @@ declare global {
 export interface ViewerRequest {
   entryId: number;
   expectedFileName: string;
+  source?: CifViewerSource;
   representation: CrystalRepresentation;
   unitCellVisible: boolean;
   labelsVisible: boolean;
@@ -85,7 +87,7 @@ function message(error: unknown): string {
 export class CrystalViewerRuntime {
   private jmol: JmolApi | null = null;
   private applet: unknown = null;
-  private commandToken = 1_000_000;
+  private disposed = false;
   private cellParametersVisible = false;
   private polyhedraPickingEnabled = false;
   private resizeObserver: ResizeObserver | null = null;
@@ -96,6 +98,13 @@ export class CrystalViewerRuntime {
   private observedWidth = 0;
   private observedHeight = 0;
   private callbacks = new Map<number, { resolve: () => void; reject: (error: Error) => void; timeout: number }>();
+  private readonly boundary = { complete: (token: number) => {
+    const callback = this.callbacks.get(Number(token));
+    if (!callback) return;
+    window.clearTimeout(callback.timeout);
+    this.callbacks.delete(Number(token));
+    callback.resolve();
+  } };
   private scheduler: LatestOnlyScheduler<ViewerRequest, ViewerResult>;
 
   constructor(
@@ -103,28 +112,21 @@ export class CrystalViewerRuntime {
     private readonly fetchSource: (entryId: number) => Promise<CifViewerSource>,
     events: ViewerEvents
   ) {
-    window.CifJSmolBoundary = {
-      complete: (token) => {
-        const callback = this.callbacks.get(Number(token));
-        if (!callback) return;
-        window.clearTimeout(callback.timeout);
-        this.callbacks.delete(Number(token));
-        callback.resolve();
-      }
-    };
+    window.CifJSmolBoundary = this.boundary;
     this.scheduler = new LatestOnlyScheduler(
       (request, token) => this.load(request, token),
       {
         onRequested: (request) => events.requested(request.value.expectedFileName),
         onStarted: (request) => events.loading(request.value.expectedFileName),
-        onAccepted: (result) => events.ready(result),
-        onError: (error, request) => events.error(request.value.expectedFileName, message(error))
+        onAccepted: (result) => { if (!this.disposed) events.ready(result); },
+        onError: (error, request) => { if (!this.disposed) events.error(request.value.expectedFileName, message(error)); }
       }
     );
   }
 
   async initialize(onRuntimeReady: () => void): Promise<void> {
     this.jmol = await loadLocalJSmol();
+    if (this.disposed) return;
     this.jmol._tracker = null;
     this.jmol._serverUrl = '';
     const { j2s } = jsmolAssetUrls();
@@ -143,8 +145,10 @@ export class CrystalViewerRuntime {
         script: 'set platformSpeed 8;set antialiasDisplay true;set autobond false;set frank off;',
         readyFunction: () => {
           window.clearTimeout(timeout);
-          this.observeHostSize();
-          onRuntimeReady();
+          if (!this.disposed) {
+            this.observeHostSize();
+            onRuntimeReady();
+          }
           resolve();
         }
       };
@@ -189,24 +193,25 @@ export class CrystalViewerRuntime {
   }
 
   private async load(request: ViewerRequest, token: number): Promise<ViewerResult> {
-    if (!this.jmol || !this.applet) throw new Error('JSmol is not ready.');
-    const source = await this.fetchSource(request.entryId);
-    if (!this.scheduler.isLatest(token)) return { fileName: source.fileName, status: this.blankStatus() };
-    await this.runScript(buildCrystalLoadScript(source.text, token, request.supercellSize), token);
+    if (this.disposed || !this.jmol || !this.applet) throw new Error('JSmol is not ready.');
+    const source = request.source ?? await this.fetchSource(request.entryId);
+    if (this.disposed || !this.scheduler.isLatest(token)) return { fileName: source.fileName, status: this.blankStatus() };
+    const command = ++scriptSequence;
+    await this.runScript(buildCrystalLoadScript(source.text, command, request.supercellSize), command);
     const status = extractStructuralStatus((name, parameter) =>
       this.jmol!.getPropertyAsArray(this.applet, name, parameter));
     if (!status.loaded) throw new Error(status.warning ?? 'JSmol did not parse any atoms from this CIF.');
     await this.runScript(initialAppearanceScript(
-      token,
+      command,
       request.representation,
       request.unitCellVisible,
       request.labelsVisible,
       CRYSTAL_OVERVIEW_ZOOM,
       this.cellParametersVisible
-    ), token);
+    ), command);
     if (this.polyhedraPickingEnabled) this.command(polyhedraPickingScript(true));
     const fit = this.projectedFit();
-    await this.runScript(projectedViewScript(fit, token), token);
+    await this.runScript(projectedViewScript(fit, command), command);
     this.modelReady = true;
     return { fileName: source.fileName, status };
   }
@@ -300,7 +305,7 @@ export class CrystalViewerRuntime {
 
   private async refitView(orient: (token: number) => string): Promise<void> {
     if (!this.jmol || !this.applet) return;
-    const token = this.commandToken++;
+    const token = ++scriptSequence;
     try {
       await this.runScript(orient(token), token);
       this.command(projectedViewScript(this.projectedFit()));
@@ -314,6 +319,7 @@ export class CrystalViewerRuntime {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     if (this.resizeFrame !== null) window.cancelAnimationFrame(this.resizeFrame);
@@ -325,7 +331,7 @@ export class CrystalViewerRuntime {
       callback.reject(new Error('Viewer disposed.'));
     }
     this.callbacks.clear();
-    if (window.CifJSmolBoundary) delete window.CifJSmolBoundary;
+    if (window.CifJSmolBoundary === this.boundary) window.CifJSmolBoundary = { complete: () => undefined };
     this.host.replaceChildren();
   }
 }

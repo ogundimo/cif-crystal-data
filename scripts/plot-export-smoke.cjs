@@ -17,7 +17,7 @@ async function wait(win,expression){for(let i=0;i<200;i++){if(await win.webConte
  const style=(color,mode='line')=>({color,mode,width:1.5,size:2.7,legend:true,visible:true});
  const design={width:8,height:4,dpi:300,format:'png',fontSize:12,title:'Refined PXRD',xLabel:'2θ (degrees)',yLabel:'Intensity (input units)',legend:{x:.65,y:.07},curves:{observed:style('#1a1a1a','scatter'),calculated:style('#ff7f0e'),background:style('#b5793a'),difference:style('#737373'),reflections:style('#1a1a1a','ticks')}};
  const profile=Array.from({length:1001},(_,i)=>{const x=10+i*.07,y=30+300*Math.exp(-(((x-30)/.35)**2))+180*Math.exp(-(((x-55)/.6)**2)),obs=y+3*Math.sin(i);return[x,obs,y,30,obs-y];});
- const snapshot={chemicalFormula:"NaCl",refinementMethod:"lebail",design,frame:{profile,range:[10,80],ticks:{phase:[30,55]},rwp:1.2},view:{x:[10,80],y:[0,350],difference:[-5,5]}};
+ const snapshot={chemicalFormula:"NaCl",refinementMethod:"lebail",design,frame:{profile,range:[10,80],ticks:{phase:[30,55]},rwp:1.2,rp:.8,rexp:1,gof:1.2},view:{x:[10,80],y:[0,350],difference:[-5,5]}};
  await main.webContents.executeJavaScript(`window.cifApi.openPlotExport(${JSON.stringify(snapshot)})`);
  const win=BrowserWindow.getAllWindows().find(w=>w!==main);await wait(win,'!!document.querySelector("[data-legend]")');
  const evaluate=async code=>{try{return await win.webContents.executeJavaScript(code);}catch(error){console.error('Failed renderer check:',code);throw error;}};
@@ -27,7 +27,8 @@ async function wait(win,expression){for(let i=0;i<200;i++){if(await win.webConte
  await evaluate(`document.querySelector('[aria-label="background show curve"]').click()`);await pause(100);
  await evaluate(`document.querySelector('[aria-label="Close curve editor"]').click()`);
 
- assert.ok(await evaluate("document.querySelector('[data-statistics]').textContent.includes('Rwp = 1.2%')"));
+ assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-statistics] text')].map(text=>text.textContent)`),
+   ['Rwp = 1.2%','Rp = 0.8%','Rexp = 1.0%','GoF = 1.2']);
  const statsBefore=await evaluate("document.querySelector('[data-statistics]').getAttribute('transform')");
  await evaluate(`(()=>{const g=document.querySelector('[data-statistics]'),r=g.getBoundingClientRect(),root=g.closest('[data-testid]');g.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:1,clientX:r.x+10,clientY:r.y+10}));root.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerId:1,clientX:r.x-40,clientY:r.y+30}));root.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:1}));})()`);await pause(100);
  assert.notEqual(await evaluate("document.querySelector('[data-statistics]').getAttribute('transform')"),statsBefore);
@@ -248,7 +249,8 @@ async function wait(win,expression){for(let i=0;i<200;i++){if(await win.webConte
  console.log('Navigator selected-phase ticks, one HKL highlight/label, all curves and actual SVG/PNG/PDF exports passed.');
  if(process.env.CIF_NARROW_SNAPSHOT){
   const narrow=JSON.parse(readFileSync(process.env.CIF_NARROW_SNAPSHOT,'utf8'));
-  assert.ok(narrow.frame.simulatedProfiles.sim0.length>3751);assert.ok(narrow.design.bragg.selection);
+  const strip=narrow.design.braggPhases?.[0]??narrow.design.bragg;
+  assert.ok(narrow.frame.simulatedProfiles.sim0.length>3751);assert.ok(strip.selection);
   const existing=new Set(BrowserWindow.getAllWindows());
   await main.webContents.executeJavaScript(`window.cifApi.openPlotExport(${JSON.stringify(narrow)})`);
   const narrowWindow=BrowserWindow.getAllWindows().find(w=>!existing.has(w));
@@ -259,10 +261,41 @@ async function wait(win,expression){for(let i=0;i<200;i++){if(await win.webConte
    savePath=join(folder,'narrow-001.'+format);
    await narrowWindow.webContents.executeJavaScript(`window.cifApi.savePlotExport(${JSON.stringify({...retained.design,format})},${JSON.stringify(retained.view)})`);
    const bytes=readFileSync(savePath);assert.ok(bytes.length>1000);
-   if(format==='svg'){const text=bytes.toString('utf8');assert.equal((text.match(/data-role="pxrd-bragg-tick"/g)||[]).length,narrow.design.bragg.reflections.length);assert.equal((text.match(/data-role="pxrd-hkl-label"/g)||[]).length,1);}
+   if(format==='svg'){const text=bytes.toString('utf8');assert.equal((text.match(/data-role="pxrd-bragg-tick"/g)||[]).length,strip.reflections.length);assert.equal((text.match(/data-role="pxrd-hkl-label"/g)||[]).length,1);}
    else assert.deepEqual([...bytes.subarray(0,4)],format==='png'?[137,80,78,71]:[37,80,68,70]);
   }
   console.log('Actual 0.001-degree adaptive simulation, all Bragg reflections, selected HKL and unchanged source grids passed SVG/PNG/PDF export.');
+ }
+ if(process.env.CIF_MULTIPHASE_SNAPSHOT){
+  const exported=JSON.parse(readFileSync(process.env.CIF_MULTIPHASE_SNAPSHOT,'utf8'));
+  const phases=exported.design.braggPhases;
+  assert.deepEqual(phases.map(row=>row.phase),['B2Eu6S14Si2','B2Eu1S4']);
+  assert.deepEqual(phases.map(row=>row.color),['#0000ff','#16803c']);
+  const existing=new Set(BrowserWindow.getAllWindows());
+  await main.webContents.executeJavaScript(`window.cifApi.openPlotExport(${JSON.stringify(exported)})`);
+  const phaseWindow=BrowserWindow.getAllWindows().find(w=>!existing.has(w));
+  await wait(phaseWindow,`document.querySelectorAll('[data-bragg-curve]').length===2`);
+  const readRows=()=>phaseWindow.webContents.executeJavaScript(`[...document.querySelectorAll('[data-bragg-curve]')].map(row=>{
+   const ticks=row.querySelectorAll('[data-role="pxrd-bragg-tick"] line');
+   return {key:row.dataset.braggCurve,count:ticks.length,color:ticks[0].getAttribute('stroke'),y:ticks[0].getAttribute('y1')};
+  })`);
+  const rows=await readRows();
+  const counts=phases.map(row=>row.reflections.filter(r=>r.twoTheta>=exported.view.x[0]&&r.twoTheta<=exported.view.x[1]).length);
+  assert.deepEqual(rows.map(({key,count,color})=>({key,count,color})),phases.map((row,i)=>({key:row.curveKey,count:counts[i],color:row.color})));
+  assert.notEqual(rows[0].y,rows[1].y);
+  for(const [format,signature] of Object.entries({png:[137,80,78,71],jpg:[255,216],tiff:[73,73,42,0],svg:[60,115,118,103],pdf:[37,80,68,70]})){
+   savePath=join(folder,'real-multiphase.'+format);
+   const saved=await phaseWindow.webContents.executeJavaScript(`window.cifApi.savePlotExport(${JSON.stringify({...exported.design,format})},${JSON.stringify(exported.view)})`);
+   assert.equal(saved,savePath);
+   const bytes=readFileSync(savePath);
+   assert.deepEqual([...bytes.subarray(0,signature.length)],signature);
+   if(format==='svg'){
+    const svg=bytes.toString('utf8');
+    assert.equal((svg.match(/data-role="pxrd-bragg-tick"/g)||[]).length,counts[0]+counts[1]);
+    for(const row of rows)assert.ok(svg.includes(`data-bragg-curve="${row.key}"`)&&svg.includes(`y1="${row.y}"`)&&svg.includes(`stroke="${row.color}"`));
+   }
+  }
+  console.log('Real B2Eu6S14Si2/B2EuS4 Bragg rows, positions and colors passed SVG/PDF/PNG/JPG/TIFF export.');
  }
  cancel=true;assert.equal(await evaluate(`window.cifApi.savePlotExport(${JSON.stringify(design)},${JSON.stringify(snapshot.view)})`),null);
  await assert.rejects(evaluate(`window.cifApi.savePlotExport(${JSON.stringify({...design,dpi:1200,width:24,height:18})},${JSON.stringify(snapshot.view)})`),/megapixels/);

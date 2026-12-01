@@ -141,11 +141,16 @@ it('halves export residual height and reallocates space without resizing the fig
 });
 
 it('applies screenshot export defaults and renders a separate statistics group',()=>{
- const p=snapshot();p.design=exportPlotDesign(p.design);p.frame={...frame,gof:1.25};
+ const p=snapshot();p.design=exportPlotDesign(p.design);p.frame={...frame,rp:9.3,rexp:1.6,gof:1.25};
  expect(p.design).toMatchObject({width:5,height:5,dpi:600,axisFontSize:16,tickFontSize:14,legendFontSize:14,showYNumbers:false,enclosePlot:true,xMinorTicks:1});
  expect(p.design.curves.background.visible).toBe(false);
  p.design.showStatistics=true;p.design.statisticsFont='Cambria';p.design.statisticsFontSize=18;
- const svg=renderPlotSvg(p);expect(svg).toContain('data-statistics="true"');expect(svg).toContain('GoF = 1.3');expect(svg).toContain('R<tspan baseline-shift="sub" font-size="75%">wp</tspan> = 2.0%');expect(svg).toContain('R<tspan baseline-shift="sub" font-size="75%">p</tspan> = 9.3%');
+ const svg=renderPlotSvg(p);expect(svg).toContain('data-statistics="true"');expect(svg).toContain('GoF = 1.3</text>');expect(svg).toContain('R<tspan baseline-shift="sub" font-size="75%">wp</tspan> = 2.0%</text>');expect(svg).toContain('R<tspan baseline-shift="sub" font-size="75%">p</tspan> = 9.3%</text>');expect(svg).toContain('R<tspan baseline-shift="sub" font-size="75%">exp</tspan> = 1.6%</text>');
+ expect(p.frame.gof).toBe(1.25);
+ p.frame={...frame,rwp:null,rp:null,rexp:Infinity,gof:NaN};
+ const unavailable=renderPlotSvg(p);
+ for(const factor of ['wp','p','exp'])expect(unavailable).toContain(`>${factor}</tspan> = —</text>`);
+ expect(unavailable).toContain('GoF = —</text>');
 });
 
 it('uses transparent draggable groups and omits the export residual axis title',()=>{

@@ -1,0 +1,2 @@
+# Preserve the byte identity of the published CIF, scan and native project.
+docs/manual-example/** -text

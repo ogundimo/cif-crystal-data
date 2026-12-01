@@ -1,458 +1,698 @@
-# X-ray Suite
-## User manual
-Desktop 1.1.0 • RietX 1.4.0 • Revised 8 October 2026
+# X-ray Suite 4.0.0
+## Illustrated user manual
+**Powder diffraction · Structure editing · Rietveld refinement**
+Windows and macOS desktop edition · November 2026
+Refinement engine **RietX 1.4.0**
 
-Import and search crystal structures, compare powder diffraction patterns, refine single or multiple phases, and prepare reproducible results.
-
-This guide describes the current X-ray Suite desktop interface. The refinement engine is RietX 1.4.0, with desktop additions for live plots, phase labels, range controls and cycle comparisons. Instructions for older CIF Crystal Data windows and legacy checkpoint files are superseded by this guide.
-
-The manual opens locally through the main application's Manual button in your system PDF viewer. Internet access is needed only for external references, not for reading this document or using the bundled refinement engine.
-
-> Start with Chapter 1 for a complete first run. Chapters 7-13 explain the refinement controls and how to interpret their results. Chapter 18 identifies the pinned RietX sources used for the technical guidance.
+Follow a published NaCl crystal structure from CIF search through simulated diffraction and a reproducible refinement. The tutorial scan is synthetic and is labeled as such throughout.
 
 ---
-# 1. A complete first workflow
-## From CIF to a reviewed fit
-1. Launch X-ray Suite. Quick search opens automatically; close it temporarily if the library is empty.
-2. Choose Import CIFs… in the main toolbar and select the folder containing your CIF files. Review the import results, including failures.
-3. Open Quick search, enter a chemical or crystallographic criterion, run the search and select a result. Check the formula, cell, space group and structural information.
-4. In the simulated PXRD panel, choose the wavelength used for your measurement. Import the experimental pattern with Import Exp. Compare peak positions before attempting refinement.
-5. For a mixture, select each candidate structure and use Keep to retain its simulated pattern. Remove candidates that do not belong in the refinement.
-6. Open Refine and select Rietveld, Le Bail or Pawley. If several experimental patterns are loaded, select the one to fit. A separate refinement window opens with the project prepared.
-7. In Model, check the phases, wavelength, geometry and profile settings. The starting instrument defaults are assumptions, not settings recovered from your diffractometer.
-8. Set Fit Range if only part of the scan is appropriate. In Plan, choose a suitable staged plan or review the existing one. Run the fit and watch the calculated and difference curves.
-9. When the fit stops, inspect Report, the residual, parameter changes and any warnings. Converged describes the numerical termination; it does not establish that the structural model is correct.
-10. Open Work Folder and preserve the project and its inputs. Use Export Plot for a final figure or numerical snapshot after the intended fit has completed.
 
-## Before the first run
-Confirm that angles are 2θ in degrees, the wavelength is in Å, and the structure corresponds to the specimen. A cell from a different temperature, an incorrect radiation setting or an unmodeled phase can prevent a meaningful fit.
+# 1. Introduction to X-ray Suite
 
-> Do not free every parameter at once. Establish scale/background and peak positions first, then profile shape, and only then structural or specialized corrections that the data can support.
+## From structural records to a scientific result
 
----
-# 2. Installation, opening and local data
-## Open the appropriate desktop build
-Use the Windows executable or the macOS application supplied for your operating system and processor. A packaged distribution includes its refinement runtime; users do not need a separate Python or RietX installation. Source checkouts require the development setup described in the repository README.
+X-ray Suite is a desktop workbench for finding crystal structures, comparing their calculated powder diffraction patterns with a measured scan, and refining a supported model against powder data. A local CIF library supplies the searchable structures. A structure viewer, pattern overlays, and reflection navigation help you see how those models relate to the scan. The bundled RietX interface handles refinement and its native project files.
 
-Close the previous application before opening an updated build. The product is now named X-ray Suite; internal storage may still use the earlier cif-crystal-data identifier. This is expected and avoids abandoning existing data.
+| Task | Question it answers | What you keep |
+|---|---|---|
+| Search and inspect | Which records have the chemistry, cell or symmetry I expect? | Candidate CIF and citation |
+| Simulate and compare | Which candidates explain the main observed peak positions and intensities? | Overlays, candidate rankings and plot exports |
+| Test a virtual structure | How would a cell or atomic-site change affect the calculated trace? | A temporary draft and its displayed comparison |
+| Refine and evaluate | How well does an explicit model describe the measured profile under stated assumptions? | Native project, stage history, listing and final figure |
 
-## Main workspace
-The main window combines the CIF library, search results, compound information, a structure viewer and simulated PXRD. Select a result to update its associated views. Resize the workspace dividers when a table or plot needs more room.
+## Choose the right level of analysis
 
-| Action | What it does |
-| Import CIFs… | Scans the selected folder and subfolders for CIF structures. |
-| Refresh CIFs | Rescans the remembered folder for new or changed files. |
-| Quick search | Opens the chemical and crystallographic search dialog. |
-| Manual | Opens this PDF in the system's associated PDF viewer. |
-| About | Shows application identity and version information. |
+Phase matching is a screening step. Several structures can share similar peak positions, especially with broadened lines, narrow scan coverage, preferred orientation or mixtures. A high ranking warrants inspection of reflections that distinguish candidates and of strong observed peaks that remain unassigned. Refine when the model, data and instrument description support a quantitative question. The fit residual and parameter uncertainties depend on those choices.
 
-## Preserve the right files
-Keep the original CIFs and experimental files, the local library if you need its indexed contents, and complete refinement work folders. A figure alone is not a recoverable refinement project. Removing an overlay from a plot does not delete its original measurement file.
+Students can use the NaCl walkthrough to practice assignments and staged refinement. Laboratory users can apply the same workflow to a measured pattern with its actual wavelength, geometry, units and uncertainty model. Keep the original inputs and acquisition notes before changing any settings.
 
-On Windows, desktop refinement projects are normally created below %APPDATA%/cif-crystal-data/refinements/. Each run workspace has its own identifier. Prefer Work Folder to locate the exact active project rather than guessing its identifier. The project is stored as refinement.rex together with copied inputs and associated records.
-
-## PDF viewer behavior
-Manual uses the operating system's default PDF application. If no viewer opens, first check that the new manual is present in the application's docs resources and that the operating system has a PDF association. Restart X-ray Suite after updating application files. The manual is not a web page and does not require an online account.
+> Start with [Chapter 4](#chapter-4) for search, [Chapter 9](#chapter-9) for virtual edits, or [Chapter 11](#chapter-11) for the reproducible synthetic NaCl fit.
 
 ---
-# 3. Import and maintain a CIF library
-## Import a folder
-Choose Import CIFs… and select a directory. The importer scans recursively. Successful structures become local database records; files that cannot be read are reported individually so that one malformed CIF does not stop the whole batch.
 
-Review the failure list before assuming the library is complete. Correct invalid source data and import again. Missing cell dimensions, incomplete atom data or unresolved symmetry may allow partial metadata while limiting diffraction simulation or refinement.
+# 2. Installation and first launch
 
-## Updates and identity
-Records are deduplicated by filename; importing another file with the same filename can update the existing record. Give distinct structures distinct filenames. Files containing several data_ blocks can produce several structure records, while retaining their shared physical source file.
+## Windows
 
-Refresh CIFs checks the remembered folder. Path, modification time and file size are used to skip unchanged files. After changing a CIF outside the app, refresh or reimport it so that the stored structure reflects those edits.
+The Windows packaging configuration defines an NSIS installer and a portable build. Use the artifact provided for your release. With an installer, follow its prompts and launch X-ray Suite. With the portable artifact, run it from a user-writable location. If Windows presents a security prompt, check the publisher, origin and any release checksum with your distributor before proceeding.
 
-The library retains available cell lengths and angles, symmetry information, atom coordinates, occupancies, displacement parameters, wavelength and bibliographic metadata. Imported metadata is only as complete and reliable as the source CIF.
+## macOS
 
-## Sources, exports and missing files
-Keep the source directory accessible. Where an original CIF is unavailable, the refinement preparation code can reconstruct a structure from stored crystallographic information. Treat that reconstruction as a derived input and retain the notice and exported project inputs with your records. It may not reproduce every annotation in the original file.
+The macOS configuration defines DMG and ZIP outputs. Select the release artifact for your machine’s processor architecture. For a DMG, open the image and follow the distribution instructions for copying the app. For a ZIP, extract the app to a suitable location. Use a writable working directory for scans and refinement output. Consult your distributor if Gatekeeper reports a signing or notarization problem.
 
-Export CIF is for saving the selected structure's CIF representation. Check whether an export came from the source block or reconstructed stored data when provenance matters. Do not assume that an imported database record automatically tracks later edits to the external file.
+> The packaging configuration is verified at source level. Installer launch, signing, notarization, Gatekeeper behavior and release-specific prompts depend on the actual artifacts and should be checked on both platforms before distribution.
 
-## Clear with care
-The library-clearing action removes imported records after confirmation; it is different from clearing a search or removing a plotted curve. Original input files should be maintained as a separate archive. For a backup, close the app before copying its database files and preserve the entire chosen refinement work folder after fitting has stopped.
+### Check the release bundle before first use
 
----
-# 4. Search and inspect structures
-## Build a query
-Open Quick search. Use the element selector for chemical criteria, then add crystallographic restrictions only as needed. Available criteria include the number of elements, space-group number or symbol, reference information, structural-study level and cell-length ranges.
+Open **About** and record the desktop version. Open **Manual** and verify that the PDF opens with network access disabled. On a new install, import one small CIF directory and open a representative structure. These checks separate a missing PDF association, a folder permission problem and an unavailable refinement runtime. Keep experimental scans and outputs outside the app installation directory so updating the app does not move them.
 
-The element criterion boxes combine as AND conditions; alternatives within a box are OR choices. Use the exclusion control when the selected elements must be absent. For example, a box containing Sm and a second containing Se requests both criteria; putting alternatives into one box broadens that part of the query.
+<!-- page -->
 
-Use periodic-table group or period selection when appropriate. Unavailable elements are shown differently from those represented in the current library. Read the query summary before searching, especially when exclusions are active.
+## Set up a local CIF library
 
-## Run and refine the search
-1. Start with one or two criteria and run Search!.
-2. Select a result and inspect its formula and crystallographic details.
-3. Add cell or symmetry restrictions if there are too many candidates.
-4. If there are no results, remove constraints one at a time. Check units and whether the requested elements were actually imported.
-5. Sort results by a relevant column and load additional results when available. A currently displayed subset is not necessarily the entire answer set.
+1. Put the CIFs you want to search in a stable directory you can read. Keep a separate backup of your originals.
 
-Recent searches help repeat a query. Clear all resets the query; it does not remove imported structures. An empty results panel before searching does not mean the database itself is empty.
+2. Use **Import CIFs…** and select that folder. Wait for indexing to finish. Large libraries can take time, and a scan may report files it skipped.
 
-## Structure and reference checks
-The compound panel brings together the formula, cell, symmetry and available source information. Bibliographic links can lead to DOI, publication or structure resources and may require internet access or institutional access. A link is not a guarantee that the linked article is freely available.
+3. Open **Quick search** and check that a known entry appears. Use **Refresh CIFs** after adding or updating source files in the indexed folder.
 
-Use the JSmol viewer to inspect the unit cell, axis directions and larger cell blocks. Coordination polyhedra and ball-and-stick connections are visualization aids derived from geometric criteria; they are not independent evidence of chemical bonding. Check occupancies and displacement parameters in the structural record before interpreting a simulated pattern.
+4. Use **Clear CIFs** only when you intend to clear the local index. The button has a confirmation step. Source CIFs remain on disk.
+
+## Keep input and output locations predictable
+
+The CIF index is stored in the application’s local profile. The original structures remain in the selected folder. Import experimental patterns from a user-writable work folder if you plan to refine. RietX’s **Work Folder** opens the original scan’s parent directory. Listings are written there, while native refinement data go into method-specific subfolders. See [Chapter 13](#chapter-13).
+
+Choose **Manual** in the main toolbar to open the bundled PDF in the system viewer. It is available offline. The documentation links to online references for optional reading. **About** identifies the application build.
 
 ---
-# 5. Compare experimental and simulated PXRD
-## Set the simulation
-Select a CIF result to preview its calculated powder pattern. Choose the wavelength that matches the experiment and adjust the simulated peak FWHM if needed for visual comparison. This FWHM changes the preview broadening; it is not a substitute for refining the instrument profile parameters.
 
-Keep retains a simulated candidate while another result is selected. Up to five kept simulations plus the current preview can be present. Their colored labels identify the curves. Remove a candidate with its × control when it should no longer be compared or sent to refinement.
+# 3. Understanding the main interface
 
-## Import measured data
-Import Exp. supports text angle-intensity files (.xy, .txt, .csv, .dat) and supported instrument formats (.xrdml, .ras, .rasx, .raw). Up to five experimental patterns can be loaded for comparison. Each pattern has its own label and remove control.
+![The main workspace. A marks application commands, B the result list, C the Data and Structure pane, D the PXRD toolbar and plot, and E the status bar.](manual-assets/01-workspace.png)
 
-For text input, supply two numeric columns: 2θ in degrees followed by intensity. Use decimal points and whitespace or comma separators. Recognized headings and comment lines are allowed. A simple example is:
+## Application toolbar and upper workspace
+
+| Control | Use |
+|---|---|
+| Quick search | Open the search form and select chemical or crystallographic criteria. |
+| Export CIF | Save a copy of the selected original record to a chosen destination. |
+| Import CIFs… · Refresh CIFs · Clear CIFs | Index a folder, scan it again, or clear the local index after confirmation. |
+| Manual · About | Open this offline guide or view the application information. |
+| Results · Data · Structure | Select a record, review its cell and sites, or inspect the JSmol model. |
+
+## Lower workspace
+
+The overlay list and **Import Exp.** appear beside the plot commands. **Export Plot** opens the figure editor. **λ** sets the simulation wavelength, **fwhm** sets display broadening, **HKL** selects a reflection family or a particular reflection, **Edit Structure** opens the integrated editor and **Refine** offers supported refinement methods. The horizontal workspace divider controls how much room the plot has.
+
+The bottom status bar shows ordinary application status and, while hovering near a calculated peak or Bragg tick, a one-line reflection readout. Watch the status bar and the selected phase together when comparing nearby reflections.
+
+---
+
+# 4. Searching for NaCl
+<a name="chapter-4"></a>
+
+## Find a binary sodium chloride entry
+
+1. Import the tutorial’s **data/import** folder. In **Quick search**, activate an element criterion and click **Na** on the periodic table. Activate a second AND criterion and click **Cl**.
+
+2. Set **Number of elements** to **2** to restrict the search to a binary compound. If your library has many sodium chlorides, narrow by space-group number **225** or by lattice range around 5.64 Å. Use filters as search criteria and check the returned record independently.
+
+3. Click **Search!**. Select the row matching the tutorial cell and open the **Data** pane. The formula may appear as **ClNa**, the normalized element order used by this record. If several rows match, check the source filename and publication details before simulating.
+
+![Quick search with Na and Cl in separate criteria and the element count set to two.](manual-assets/02-search.png)
+
+<!-- page -->
+
+## Verify the structure before using it
+
+The tutorial uses natural halite from COD **9008678**, corresponding to AMCSD **0011009**, with the source entry attributed to R. W. G. Wyckoff, *Crystal Structures*, 2nd ed., vol. 1 (1963), pp. 85–237. It is the standard rock-salt arrangement with space group **Fm−3m (No. 225)**. Fractional coordinates are expressed relative to the unit-cell edges.
+
+| Starting model | Value |
+|---|---|
+| Cubic cell | a = b = c = 5.64056 Å |
+| Cell angles | α = β = γ = 90° |
+| Sodium site | Na at (0, 0, 0) |
+| Chlorine site | Cl at (½, ½, ½) |
+| Site occupancy | The published file omits this column. The tutorial import copy explicitly declares occupancy 1 for each site. |
+
+Face centering generates four positions for each independent site. Full occupancy gives four Na and four Cl per conventional cubic cell, or NaCl after reduction. In the rock-salt structure each Na has six nearest Cl neighbors, and each Cl has six nearest Na neighbors. A recorded space group and lattice identify a geometric model. Simulation also requires sufficient atomic-site information and usable symmetry.
+
+An incomplete record can remain searchable with unknown values shown as **unk**. A missing atom loop or missing structure-critical information can make simulation and refinement unavailable. Compare against the cited original or select a complete entry when the next step requires a full model.
+
+![The Structure tab shows the selected NaCl model in JSmol. The Data tab provides the independent sites and cell values.](manual-assets/03-structure.png)
+
+---
+
+# 5. Simulating NaCl PXRD
+<a name="chapter-5"></a>
+
+## Interpret the calculated peaks
+
+Selecting a complete result previews its calculated pattern. Use **λ** to select the wavelength. The tutorial uses one line at **1.5406 Å**. Read the x-axis as **2θ**, twice the Bragg angle. The relation between interplanar spacing and reflection angle is **λ = 2d sin θ**, with higher orders represented by indexed planes in the reflection list. In a cubic cell, **d = a / √(h² + k² + l²)**.
+
+| Reflection | d (Å) | 2θ at 1.5406 Å |
+|---|---|---|
+| (111) | 3.2566 | 27.36° |
+| (200) | 2.8203 | 31.70° |
+| (220) | 1.9942 | 45.44° |
+| (311) | 1.7007 | 53.86° |
+| (222) | 1.6283 | 56.47° |
+
+Values in this table are Bragg-law positions from the published cell, rounded for orientation. They apply before Quick Match shifts. An F-centered lattice allows indices that are all odd or all even. A mixed-parity reflection such as (100) is systematically absent. A geometrically allowed reflection can still be weak because intensities depend on the structure factor, scattering strengths, multiplicity and the simulation model.
+
+## Change one display control at a time
+
+**fwhm** adjusts the displayed width. Narrow widths reveal close reflections when the available resolution and viewport permit. Increasing FWHM broadens the trace. The lower visualization limit is 0.001° 2θ. This setting describes the calculated display and is separate from the instrument profile refined in RietX.
+
+Increased cell dimensions increase d and generally move reflections to lower 2θ. Increased wavelength moves a given reflection toward higher 2θ while it remains accessible. Individual shifts vary with angle. A pure 2θ offset is instead a constant translation. Read the Bragg strip and status readout to check a position even when the calculated peak is very narrow. Figure 1 shows the starting simulation before the scan is imported.
+
+<!-- page -->
+
+## Work one assignment from the cell to the plot
+
+For (200), the cubic metric gives **d = 5.64056 / 2 = 2.82028 Å**. Then **sin θ = 1.5406 / (2 × 2.82028)**, so **2θ ≈ 31.70°**. Click **HKL → h00**, then select the (200) member and compare the plotted position with this result. This calculation uses the published cell and no display adjustment. If the angles differ, confirm the wavelength, offset and active phase first.
+
+### Use symmetry and the motif together
+
+The face-centering translations cancel structure-factor contributions from mixed-parity indices. On the allowed reflections, the two independent rock-salt sites still contribute with different phases. At (200) their phases are the same. At (111) the second site contributes with the opposite sign. The X-ray scattering strengths of Na and Cl differ, so (111) remains allowed. This reasoning helps explain why an allowed odd line can be weaker than an even line. The plotted ratio also depends on multiplicity, scattering angle and intensity conventions.
+
+### Separate broadening from peak positions
+
+Compare two fwhm settings using the same cell, wavelength and range. The indexed positions stay fixed and broadened features may merge. Next apply a small **Cell scale (%)** adjustment and inspect both (200) and (220). The Bragg ticks move by different amounts because the shift depends on angle. Reset the phase, then apply **2θ offset (°)**. The two indexed positions translate by the same amount. Reset again to recover the starting trace.
+
+---
+
+# 6. Importing experimental PXRD
+
+## Prepare the scan and compare it with the calculation
+
+Use **Import Exp.** to select a scan, or drop the file into the PXRD workspace. The native dialog accepts two-column **XY, TXT, CSV and DAT**, plus instrument formats **XRDML, RAS, RASX and Bruker RAW** through the supported converters. Vendor formats can have unsupported variants. A clean two-column export containing ascending 2θ in degrees and observed intensities is a useful interchange format.
+
+For this tutorial, choose **NaCl-synthetic.xy**. The file contains 3,251 samples from 15° to 80° 2θ in 0.02° steps. The same workflow applies to a measured scan. Before comparing, verify the measured wavelength and instrument configuration from the acquisition record. Similar element labels such as Cu Kα can describe either a single line or an unresolved doublet.
+
+![The synthetic NaCl scan imported as an experimental-style overlay alongside the published-cell calculation.](manual-assets/04-overlay.png)
+
+The overlay presents normalized intensity for shape and position comparison. Read peak positions, shoulders and unexplained lines across the full range. Use original counts and their uncertainty model for quantitative refinement. Keep useful simulated candidates with **Keep**, activate them using their phase chips, and remove an overlay using its **×**. Save a comparison through **Export Plot** once the range and visible phases are set.
+
+---
+
+# 7. Quick Match and Auto Match
+
+## Align a candidate interactively
+
+Select the intended simulated phase and use **Quick Match**. **Cell scale (%)** applies isotropic scaling to lattice lengths and recomputes d and 2θ. A positive scale increases the cell. **2θ offset (°)** translates the displayed positions without changing d or HKL. The Structure Editor provides spinner arrows on these two inputs. You can also type values directly.
+
+**Preserve symmetry** is on by default. The independent lattice fields reflect the phase constraints. For cubic NaCl, a controls the equal cell edges. Verify your interpretation across several lines before changing symmetry. **Reset** clears the phase’s Quick Match adjustments. These adjustments are useful for comparison and are separate from RietX instrument or structural parameters.
+
+## Rank candidates with Auto Match
+
+With a scan loaded, click **Auto Match** when it is shown. An element search starts automatic matching when an experimental pattern is available. If several experimental overlays are available, confirm which pattern supplies the observed peaks. Auto Match compares detected and calculated peaks using positions and intensities, and can propose a small scale and offset. Review matched strong peaks, missing expected lines and remaining observed peaks.
+
+Candidates may trade off position agreement against intensities. Preferred orientation, overlapping phases, instrument effects, very broad peaks and a mismatched wavelength can change the ranking. Keep plausible candidates and check distinctive lines with HKL navigation. A ranking score expresses neither a probability nor a quantitative phase fraction.
+
+![Auto Match on the synthetic NaCl overlay. The candidate score is evidence for comparison within this search.](manual-assets/05-match.png)
+
+---
+
+# 8. HKL Navigator and Reflection Analysis
+
+## Locate a reflection by its indices
+
+Open **HKL**, choose a family on the left, then select an indexed reflection on the right. The families are **h00**, **0k0**, **00l** and **All HKL**. Choose **h00** for a focused axial search or **All HKL** to find reflections like (111) and (220). In cubic NaCl, (200), (020) and (002) share a d-spacing. Depending on the indexing displayed, a member such as (002) may appear for the same powder line. Use **Clear** to remove the selection.
+
+![The HKL menu filters the active phase’s indexed reflections. The Bragg strip stays below the profile.](manual-assets/06-hkl.png)
+
+## Read the Bragg strip and the status line
+
+Each short Bragg tick marks a calculated position for the active phase. Tick height has no intensity meaning. A selected reflection is highlighted, with compact labels where the navigator shows them. Move the pointer over a tick or its calculated peak to read HKL, displayed 2θ, d and relative intensity in the bottom status bar. **+N overlapping** counts nearby reflections. The nearest reflection is preferred, with intensity resolving a tie.
+
+Zoom in if many reflections share the same screen pixels. Exact coincidences remain coincident after zooming. Switch the phase to inspect another Bragg strip. With Quick Match, a lattice edit updates both d and position, while a display offset moves the tick at its unchanged d. Use [Chapter 5](#chapter-5) to distinguish systematically absent mixed-parity lines in NaCl from weak allowed lines.
+
+---
+
+# 9. Virtual Structure Editor
+<a name="chapter-9"></a>
+
+## Open the integrated workspace
+
+Click **Edit Structure** with a complete calculated phase selected. The upper workspace defaults to about **66% editor and 34% live JSmol viewer**. PXRD remains below the horizontal divider. The **Phase Overview** is the editor’s phase selector. Read the phase formula, space group and independent-site count there. The active phase card also shows the live **Virtual formula**, with chemical subscripts where appropriate.
+
+![The integrated editor. The compact atomic-site table is beside Phase Overview, Quick Match and Editor Actions. Live JSmol is on the right.](manual-assets/07-editor.png)
+
+## Edit one site and verify the live result
+
+Select a numeric or editable site-label cell. Double-click or press **F2** to edit it. **Enter** commits, **Tab** commits and moves through editable cells, and **Escape** cancels that inline edit. Change the element using its element picker. Coordinates are fractional. Occupancy is the fraction of the modeled site occupied by that species. Consider the chemical and crystallographic implications before changing it.
+
+Use the row’s copy icon to duplicate a site or **×** to remove it. Duplicating splits the original occupancy equally between the two draft rows. **Add atomic site** inserts another independent site. Check for symmetry-equivalent or coincident sites when duplicating or adding. The live JSmol model and simulated PXRD follow valid changes. If a draft is invalid, the editor retains the draft, reports the validation issue and uses the last valid preview where available.
+
+<!-- page -->
+
+## Manage drafts and detach the editor
+
+| Control | Effect |
+|---|---|
+| Reset Lattice | Restore the selected phase’s lattice and Quick Match settings. |
+| Reset Structure | Restore its original atomic-site draft. |
+| Reset Entire Phase | Restore its original sites and lattice adjustments. |
+| Pop Out | Detach the same editor to an independent window. |
+| Embed Back | Rejoin the editor with the integrated workspace. |
+| Close | Leave editing and restore the results and structure-details workspace. |
+
+The detached editor leaves the normal results workspace visible behind it. You can move the separate window to another monitor. The editor retains phase drafts during switching and window transitions. Narrow layouts may stack Phase Overview beneath the site table. The active calculated phase keeps its original color during editing. Inactive simulated phases stay visible in gray, while the experimental overlay retains its own styling.
+
+A virtual edit is a simulation draft. The source CIF, original database record and completed refinements remain intact. The current refinement launcher accepts original database phases. If a virtual phase is selected, use **Preview prototype** to return to an eligible original model. Plot export uses each displayed phase’s canonical color and exports separate Bragg rows for the displayed phases. See [Chapter 14](#chapter-14).
+
+![The detached editor uses the same phase draft and Quick Match state. Its header shows Embed Back and Close.](manual-assets/08-detached.png)
+
+---
+
+# 10. Introduction to Powder Refinement
+
+## Choose a model appropriate to the question
+
+| Method | Model and legitimate interpretation |
+|---|---|
+| Le Bail | Extracts reflection intensities by fitting the whole powder pattern with cell, profile and background terms. Useful for testing indexing and cell/profile fit without a structural intensity model. Overlap limits interpretation of individual extracted intensities. |
+| Pawley | Fits reflection intensities as parameters in a whole-pattern least-squares model with cell and profile terms. It can test a proposed cell and symmetry. Coincident intensities can be strongly correlated. |
+| Rietveld | Calculates intensities from a crystal structure and fits the whole profile. A supported model and adequate data can constrain lattice, profile and structural parameters. Phase quantities require suitable data, phase models and interpretation. |
+
+## Read the plot and control correlations
+
+The observed profile is the input scan. The calculated profile combines modeled phase contributions and background. The difference curve shows the residual, usually displayed vertically offset for readability. Bragg ticks show where each phase can diffract. Use all of them together. A residual centered on a peak can signal intensity mismatch; alternating lobes may indicate a position or width mismatch. Baseline trends suggest background or unmodeled broad scattering.
+
+Start with scale and background to establish intensity and baseline. Release cell parameters to correct angle-dependent position errors and zero shift when calibration and scan coverage support it. Profile terms control width and shape. Structural terms such as coordinates, occupancy and displacement are more demanding. Inspect parameter uncertainties and correlations, keep symmetry constraints, and release groups in an order that lets you explain the change in the residual.
+
+![The Refine menu offers the supported powder methods for an original calculated database phase.](manual-assets/09-refine-menu.png)
+
+---
+
+# 11. Complete NaCl Rietveld Refinement Tutorial
+<a name="chapter-11"></a>
+
+## Before you start
+
+Allow one session for setup, three progressively released fits and review. Use a writable working folder. Keep the tutorial scan’s name and extension. Keep the published CIF separate from the app-ready import copy so you can trace the source of every starting value.
+
+| Input | Provenance or role |
+|---|---|
+| Published CIF | COD 9008678, revision 1210, from AMCSD 0011009 and Wyckoff’s halite model. |
+| NaCl-9008678.cif | App-ready copy of the published structure. Makes the element types and full occupancies explicit and preserves the reported coordinates, cell and symmetry. |
+| NaCl-synthetic.xy | Simulated Poisson-distributed counts, generated by RietX 1.4.0 with a fixed seed. No diffractometer or measured sample was used. |
+| generate-nacl.py | Generator and exact synthetic settings, including the one-line source, true cell, zero shift, background, width and count model. |
+
+### 1–3. Import, select and launch
+
+1. Import the folder containing **NaCl-9008678.cif** and search for Na and Cl as in [Chapter 4](#chapter-4). Use **Import Exp.** to load **NaCl-synthetic.xy**. Confirm that the scan covers 15–80° and that the overlay contains the main rock-salt lines.
+
+2. Select the original NaCl phase with **Fm−3m** and **a = 5.64056 Å**. Remove unrelated calculated phases if you kept them earlier. Use **Preview prototype** if a virtual model is active.
+
+3. Set the simulation wavelength to **1.5406 Å** and choose **Refine → Rietveld**. If prompted to select an experimental pattern, pick **NaCl-synthetic.xy**. The launcher prepares and validates the phase CIF before opening RietX. Address any reported phase-specific problem before retrying.
+
+### 4–5. Inspect Model and establish the project
+
+4. Confirm that **Model** is selected in a new session. The right navigation reads **Model · Plan · Parameters · History · Report · Advanced**. The teal **Run** button uses the current refinement setup. For the staged walkthrough, use the per-stage action in **Plan** so you control what is released each time.
+
+5. The launcher initializes a native project for this pattern and method. A new project can archive the previous managed project for the same scan and method. To preserve continuity, use **Work Folder → Open Existing RietX Project…** to open the intended **.rex**. Use a fresh copy of the scan in a new work folder for an independent run.
+
+<!-- page -->
+
+## Inspect the starting model and fitting domain
+
+![The initial RietX Model view with the observed synthetic NaCl pattern and the teal Run control.](manual-assets/10-model.png)
+
+### 6–8. Check the phase, instrument and scan
+
+6. Inspect **Model** for the phase, structure and instrument. The starting cell is cubic, the two independent sites are fully occupied, and the phase uses the published coordinates. Leave all atomic parameters fixed for this tutorial.
+
+7. Confirm Bragg–Brentano geometry, one wavelength of **1.5406 Å**, the angular convention and the instrument settings. The synthetic generator uses a 250 mm radius and a polarization setting of 0.5. The generation cell is **5.64856 Å**, deliberately 0.008 Å above the starting model. Its true constant zero shift is **+0.012°**.
+
+8. Check that the observed scan has the expected low-angle onset, baseline and strong lines. A fit can look misplaced if the wavelength, angular units or selected scan are wrong. Fix inputs before releasing model terms.
+
+<!-- page -->
+
+### 9. Configure Fit Range and exclusions
+
+Use **Fit Range** in **Plot controls** to inspect the channels included in refinement. Use **15–80°** and leave the exclusion list empty for this clean synthetic scan. The plot can be zoomed without changing the fit domain. Only apply exclusions for documented reasons such as a known holder line, a masked detector region or an artifact, and record their limits in the analysis.
+
+![Fit Range controls apply to the solver domain. The full synthetic scan is used in this example.](manual-assets/11-fit-range.png)
+
+### 10. Set up a staged plan
+
+Open **Plan**. Use the **Standard (profile only)** preset as a starting point. Edit the stage names and **frees** fields to match the three rows on the next page, with comma-separated paths, and remove any extra stages. Click **Save plan**. Expand a stage summary to verify which paths are free, already free or held by the model. Use **Run this stage** in sequence so the next run starts from the current fit. **Run all** starts the plan from a table where nothing is free.
+
+The profile starts from the application’s own initialization. The synthetic data were generated with TCHZ pseudo-Voigt and nonzero W and X terms. Keep U, V and other profile terms fixed in this example to limit correlation. Keep the cell-angle constraints and the equal cubic edges.
+
+<!-- page -->
+
+## Stage 1 · Establish the background and phase scale
+
+![The starting Standard (profile only) preset. Edit the stage names and frees fields for the tutorial, then use Run this stage.](manual-assets/12-plan.png)
+
+| Stage | Newly released | Parameter path |
+|---|---|---|
+| 01 Background and scale | Phase scale and four existing Chebyshev coefficients | phases.*.scale, instrument.background.c* |
+| 02 Zero shift and cubic cell | Constant zero and independent cubic a | instrument.zero_shift and phases.*.cell.a |
+| 03 Profile W and X | The two selected TCHZ width parameters | instrument.profile.w and instrument.profile.x |
+
+### 11. Run the first stage
+
+Free the existing background coefficients and the NaCl scale. Run this stage and wait for its saved result before continuing. Background estimates the smooth baseline. Scale matches the overall intensity of the phase. If the baseline chases the peaks, inspect its function and coefficient count. Adding terms indiscriminately can absorb broad phase features or hide model errors.
+
+<!-- page -->
+
+### 12. Review the first fit
+
+![After background and scale. Peak-position and width differences remain because the cell, zero and profile are still fixed.](manual-assets/13-first-fit.png)
+
+Look at several strong peaks and inspect the residual near their centers and wings. An offset modeled line gives a positive and negative residual pair. The phase may still explain the series of observed peaks even if its current lattice and instrument offsets differ from the scan. The objective at this stage is a sensible intensity and baseline, not a final fit.
+
+Use **Parameters** to check the values and vary flags. Verify that coordinates, occupancies and displacement parameters remain fixed. If the optimizer reports a bound, poor convergence or an unusable covariance, inspect it before freeing more terms. Changing several correlated terms at once can improve Rwp while making the values less interpretable.
+
+<!-- page -->
+
+## Stage 2 · Release zero shift and cubic a
+
+### 13–14. Resolve the position errors
+
+13. Free **instrument.zero_shift** for this intentionally displaced synthetic scan. In measured work, use a calibrated zero when possible. An angular zero is a constant shift in degrees, while an incorrect cell yields a shift that varies with angle. Over narrow coverage they can be correlated.
+
+14. Free **phases.*.cell.a**. The cubic constraints derive b and c. Keep all angles at 90°. Run the second stage, maintaining the background and scale released earlier. Check low- and high-angle residuals together. The wide fit range helps distinguish constant and lattice-dependent shifts.
+
+![After freeing zero shift and cubic a. Read the fitted peak centers and the remaining width mismatch.](manual-assets/14-cell-fit.png)
+
+If the signs of the residuals reverse from one end of the range to the other, check wavelength, zero and lattice together. Do not use an arbitrary display offset in the main workspace as a substitute for calibrating the RietX instrument. If you change the fit domain, record the change before comparing statistics.
+
+<!-- page -->
+
+## Stage 3 · Refine W and X, then assess the result
+
+### 15–18. Check widths, stability, statistics and uncertainties
+
+15. Free the TCHZ **W** and **X** terms and run the third stage. W contributes to Gaussian width squared and X is a Lorentzian width term. The full profile includes angle-dependent contributions. Leave unused width terms fixed so the two chosen parameters stay interpretable.
+
+16. Check convergence, physical widths, constraints, any warning and whether the plot improves across the scan. Fixed and derived values carry a different interpretation from independently varied parameters. Keep the profile positive and inspect the numerical uncertainty before quoting precision.
+
+17. Read **Rwp**, **Rp**, **Rexp** and **GoF** in the header and compare stages on the same channels. This synthetic example uses an intentionally matched generating and fitting model. Its final agreement cannot be generalized to measured NaCl or another instrument.
+
+18. Review **Parameters** and the listing. Compare the independently refined cubic edge and zero to the known generating values. Inspect uncertainties where available. Report which terms were held, varied or derived, rather than treating every displayed value as independently estimated.
+
+![After the width terms are released. The right panel shows the final parameters and the plot shows the residual.](manual-assets/15-profile-fit.png)
+
+<!-- page -->
+
+## Saved results and review
+
+All three native stages converged on the same 3,251 channels using RietX’s Poisson weights and no exclusions. The values below use the GUI’s display precision.
+
+| Stage | Free | Rwp | Rp | Rexp | GoF |
+|---|---|---|---|---|---|
+| 01 Background and scale | 5 | 92.76% | 88.36% | 6.86% | 13.52 |
+| 02 Zero shift and cubic cell | 7 | 48.63% | 35.75% | 6.86% | 7.09 |
+| 03 Profile W and X | 9 | 7.07% | 2.44% | 6.86% | 1.03 |
+
+| Final parameter | Native estimate ± standard uncertainty | Synthetic input |
+|---|---|---|
+| Cubic a | 5.648542 ± 0.000016 Å | 5.64856 Å |
+| Zero shift | 0.011789 ± 0.000145° | 0.012° |
+| Profile W | 0.0029968 ± 0.0000136 deg² | 0.003 deg² |
+| Profile X | 0.0039997 ± 0.0000711° | 0.004° |
+| Scale | 0.0099967 ± 0.0000204 | 0.01 |
+| Background c0 | 24.107 ± 0.159 counts | 25 counts |
+
+The final reduced χ² was **1.0622**. The cell, zero and width terms recover the generating values closely. The fitted c0 is lower than the generating baseline even with a GoF near one. This is a reason to inspect the baseline and weighting before interpreting any one fitted value. The test is an internal recovery exercise using the same engine for generation and fitting.
+
+<!-- page -->
+
+### 19. Inspect the main views
+
+**Model** describes the setup. **Plan** shows staged releases and run controls. **Parameters** exposes values, vary flags and available uncertainties. **History** shows saved refinement states and cycles. **Report** summarizes the current result and available scientific checks. Review history and the residual as well as the final R-factors.
+
+![History shows the completed saved runs and allows review of earlier states.](manual-assets/16-history.png)
+
+In this example, History records the three converged stages. Use the before/after change table to check the expected progression. The cubic edge remains fixed in the first run and becomes independent in the second. The final run releases only W and X in addition to previously free terms. Read Report to see how that fitted model is assessed.
+
+<!-- page -->
+
+### 20. Find the Advanced tools
+
+**Peaks** provides peak-oriented views and tools. **Text** exposes RietX’s text-model workflow. **Series** handles series refinements. **Build** provides model-building tools. These are the same existing views, grouped under **Advanced**. Selecting one keeps Advanced marked as active. The tutorial is a single-pattern refinement and does not require those workflows.
+
+![The Report view summarizes the selected refinement result.](manual-assets/17-report.png)
+
+![The Advanced menu shows Peaks, Text, Series and Build in that order.](manual-assets/18-advanced.png)
+
+<!-- page -->
+
+### 21–22. Restore a stage and review before branching
+
+21. Open **History** or the saved cycle controls. Choose the first completed stage and restore its after-state. Check the cell, zero, profile and vary flags against that stage. Select the final after-state again to resume the published tutorial result. Earlier stages remain available in the history.
+
+22. Run another stage only if the restored state, residuals and model justify it. A new run can branch from the current saved state. Write down which branch you report. A better residual with extra terms needs a scientific explanation and a check of uncertainty and correlation.
+
+### 23. Inspect the listing
+
+23. Choose **Open Listing**. In this example the automatic report is **NaCl-synthetic_rietveld.lst**, beside the input. Read its configuration, stage table and final values. The listing preserves more precision than the GUI and records available uncertainties.
+
+![The automatic scientific listing viewed as text. The excerpt records the fit range, structural model and settings.](manual-assets/20-listing.png)
+
+<!-- page -->
+
+### 24. Export the final refinement figure
+
+Click **Export Plot**, review the observed, calculated, difference and Bragg components, and select a format. Choose SVG or PDF for vector output or PNG for a raster figure. Click **Save plot…** and select a destination. Use the exported legend and note the synthetic provenance in your caption.
+
+![The final NaCl fit in the Export Plot preview. Figure statistics use one decimal place.](manual-assets/19-export.png)
+
+The model caption identifies the synthetic tutorial pattern. Check the curve labels and note that the residual is offset below the main profile. RietX’s detailed result and listing carry the higher-precision values used to prepare the stage comparison.
+
+<!-- page -->
+
+### 25. Close and reopen the native project
+
+Choose **Work Folder → Open Existing RietX Project…** and select the saved **NaCl-synthetic.rex** directory. Keep the directory intact. When it reopens, compare the stored history and final values. The current view may show the saved parameters before showing fitted curves. Restore or select the intended saved result for inspection. Run again only when another fit is warranted.
+
+![The native project reopened at its saved cell and scale. A reopened model can show saved parameters before drawing fitted curves.](manual-assets/21-reopened.png)
+
+Before changing anything in the reopened project, check that the cell, constraints and refined scale match your final listing. Compare the saved stage names and record the chosen result. If you only want a report or figure from an existing project, preserve its original inputs and use its saved state.
+
+---
+
+# 12. Refinement Statistics and Scientific Interpretation
+
+## Understand what each number measures
+
+Let yᵢ be the observed intensity, ŷᵢ the calculated intensity, and wᵢ the weight of channel i. The channel residual is yᵢ − ŷᵢ. RietX uses the stored observations, weights and fit-domain definition. Compare values only when those definitions match.
+
+| Statistic | Interpretation |
+|---|---|
+| Rp | Unweighted profile agreement, proportional to the sum of absolute residuals divided by the sum of absolute observed intensities. |
+| Rwp | Weighted profile agreement, the square root of the weighted residual sum of squares divided by the weighted observed-intensity sum of squares. |
+| Rexp | Expected profile residual from the available degrees of freedom and the same weighted denominator. |
+| GoF | Goodness of fit. In this RietX configuration, GoF = Rwp / Rexp = √(reduced χ²) where these values are defined. |
+| Reduced χ² | Weighted residual sum of squares divided by the effective degrees of freedom. Its interpretation depends on the uncertainty model. |
+
+### Relate the statistics
+
+Write **S = Σ wᵢ(yᵢ − ŷᵢ)²**, **D = Σ wᵢyᵢ²**, and **ν** for the effective degrees of freedom. The agreement fractions are **Rwp = √(S/D)** and **Rexp = √(ν/D)**. Their ratio is **√(S/ν)** when the denominator and degrees of freedom are positive. The display multiplies the fractions by 100 to show percentages. This makes it possible to compare Rwp and Rexp directly without changing the dimensionless GoF.
+
+Rwp, Rp and Rexp are shown as percentages. GoF is dimensionless. The RietX GUI header displays two decimal places and plot export uses one. Missing or nonfinite displayed values use an em dash. The listing and native history retain the underlying numerical precision.
+
+<!-- page -->
+
+## Evaluate the fit beyond the header
+
+Inspect residuals at the strongest peaks, weak diagnostic lines and the baseline. Look for signed patterns across peak centers, width mismatches and peaks with no modeled phase. Report convergence and constraints along with the model and statistics. Convergence indicates that the solver reached a stopping condition. It does not establish uniqueness, physical correctness or absence of bias.
+
+An estimated standard uncertainty describes local precision conditional on the fit model, weights and parameter constraints. It omits many systematic effects such as instrument calibration, incomplete models, preferred orientation and specimen displacement. Correlated terms can be individually uncertain even if their combined curve is well defined. If uncertainties are unavailable or unstable, report that limitation rather than inventing digits.
+
+### Compare two results on the same channels
+
+In the NaCl tutorial, the scale/background stage and final profile stage use the same 3,251 data points. Rexp stays near 6.86% because only a few additional parameters are varied. Rwp falls from 92.76% to 7.07% as the center and width errors are corrected. Use the residual to understand that reduction. A fit over fewer channels or with a different weighting model would have a different basis for comparison.
+
+GoF near one is consistent with the assigned noise level only when the weights and model are suitable. Inspect the fitted baseline separately. The synthetic example illustrates that an attractive global statistic can coexist with a biased parameter. Check signed residuals near the baseline, compare the uncertainty to the parameter’s magnitude and report limitations that influence the intended conclusion.
+
+---
+
+# 13. RietX Project Files and History
+<a name="chapter-13"></a>
+
+## Locate your data and refinements
+
+**Work Folder → Open Work Folder** opens the directory of the original experimental scan. X-ray Suite maintains method-specific **ritex_rietveld**, **ritex_pawley** and **ritex_lebail** output directories. A native **.rex** project is a directory with its model, fit state, saved history and associated files. Treat the entire directory as a unit when copying, backing up or restoring it.
 
 ```
-2theta intensity
-10.000 120
-10.020 127
-10.040 142
+work/
+  NaCl-synthetic.xy
+  NaCl-synthetic_rietveld.lst
+  ritex_rietveld/
+    NaCl-synthetic.rex/
+    archived_projects/  (if used)
+  ritex_pawley/       (if used)
+  ritex_lebail/       (if used)
 ```
 
-The desktop importer limits input files to 10 MB and 200,000 points. Supported binary/XML conversions are performed locally. RAW 1.01 and RAW 4 are supported variants; not every file with a .raw extension has one of those formats. Multiscan or multirange instrument files may be rejected: export a single scan instead. Compressed RASX data also has an expanded-size limit.
+## Understand the listing
 
-## Comparison is not refinement
-The comparison display can normalize patterns for visibility. Refinement uses the measurement intensities prepared for the selected experimental pattern, not the apparent height of a normalized overlay. Check positions, relative intensities and unmatched peaks, but do not infer phase fractions from normalized preview heights.
+The listing is automatically generated or refreshed after eligible saved runs. Its filename follows **[pxrd_filename]_[type_of_refinement].lst**, using the input stem without its extension. **Open Listing** opens the owned report for reading. The seven sections cover general refinement information, the initial structural model, settings, saved history, final parameters, final agreement factors, and scientific warnings and diagnostics. The machine-readable ownership record identifies the native project and stage content. Preserve it with the file.
 
-Export .xy saves a simulated profile, with the optional header setting. Export Plot provides styled images and numerical snapshots. Experimental overlays are session views, not new entries in the CIF structure library.
+## Resume or archive safely
 
----
-# 6. Prepare a refinement project
-## Choose inputs and method
-With the candidate phases visible in the PXRD panel, open Refine and choose a method. If several experimental scans are loaded, choose the one to fit. The desktop prepares a project using the selected phase structures and a copy of the measured pattern, then opens the RietX refinement window.
+Use **Work Folder → Open Existing RietX Project…** to continue an existing project. Use **History** and the cycle controls to inspect before/after parameters and restore saved states. Starting a new managed project for the same scan and method archives the prior project and its owned listing together. Open an archived project through the native project picker. Keep the archived directory together with its associated files.
 
-| Method | Intensity treatment | Appropriate use |
-| Rietveld | Reflection intensities come from the structural model. | Refine a defensible structure and, for mixtures, evaluate phase fractions. |
-| Le Bail | Reflection intensities are extracted iteratively. | Test a cell, symmetry and profile without relying on atomic intensities. |
-| Pawley | Individual reflection intensities are fitted parameters. | Profile/cell fitting with explicit intensity parameters. |
-
-Le Bail and Pawley do not determine atomic coordinates or structural phase scales from the measured intensities in the same way as Rietveld. RietX holds mode-incompatible parameters fixed. A good profile fit in these modes does not validate the atomic structure or provide Rietveld weight fractions. [R1, R2]
-
-## Inspect the starting model
-In Model, inspect each formula-labelled phase, its space group, cell and atomic sites. Verify the wavelength and radiation configuration. Check sample geometry and instrument parameters against the measurement. The desktop's starting Bragg-Brentano geometry and 250 mm radius must be changed when inappropriate.
-
-The GUI project is a working copy; editing it does not rewrite your original library CIF. Formula labels make phases easier to recognize, and atom-site labels identify the sites within a phase. Duplicate formulas may carry an additional identifier to distinguish separate entries.
-
-## Work folder and reopening
-Work Folder opens the active workspace. Preserve the complete refinement.rex project and its associated files; it is not a legacy .checkpoint.json file. Open… provides the native project opening workflow for an existing project. Read the project's current mode, phases, selected history state and fit range before restarting a reopened analysis.
-
-> A restored parameter state is not necessarily a stored calculated pattern. After checkout or restoration, run refinement again when the GUI indicates that no fitted curves are available.
+Ownership checks prevent overwriting a report from another project. If a listing conflict appears, compare the full input and project paths and identify the owner. Move or copy files only after resolving ownership. Keep the original scan and CIFs. If a run is interrupted, reopen the last persisted state. Unsaved inputs and work in an interrupted solver iteration may need to be re-entered. Use the retained diagnostics if the native process fails to reopen.
 
 ---
-# 7. Find your way around refinement
-## Top bar and display
-The top bar identifies the data, point count and fitting mode, and displays Rwp and GoF when available. The stage/status indicator describes the current run. Run starts fitting; Cancel requests that the active calculation stop. Give cancellation time to reach a safe computation boundary.
 
-Split and Full change the working layout. Simple and Advanced affect the level of parameter detail shown. The desktop follows the system theme; there is no separate theme selector. Getting started can be dismissed when it is no longer useful.
+# 14. Multiphase Analysis and Refinement
+<a name="chapter-14"></a>
 
-| Tab | Primary purpose |
-| Parameters | Inspect values, filter parameter paths and choose which eligible parameters may vary. |
-| Plan | Select or edit the ordered refinement stages; run one stage or the complete plan. |
-| Peaks | Inspect the available peak/reflection information. |
-| Model | Edit structure and instrument settings and inspect the structure view. |
-| Text | Inspect or edit the underlying project document. |
-| Series | Work with sequences of patterns where the native workflow supports them. |
-| Report | Review diagnostics, discrepancies and limits on interpretation. |
-| History | Inspect and restore recorded model states. |
-| Build | Inspect the engine/build information for this installation. |
+## Build and inspect an overlay
 
-## Parameters and constraints
-An enabled vary checkbox permits a parameter to move in the next fit. Fixing a parameter keeps its value constant. Some parameters are held by symmetry, constraints or the selected method; a missing or disabled checkbox does not necessarily indicate an error. Advanced mode exposes additional held-parameter information. Filter by words or parameter-path patterns to narrow a long list. [R2, R3]
+Select a candidate and click **Keep** before previewing the next candidate. Keep useful phases visible and remove those you have ruled out. Each phase chip identifies its color and active state. Use the active phase’s Bragg strip to associate observed lines with its indexed reflections. Start with lines that distinguish candidates, then inspect regions with overlaps.
 
-## Text, console and autosave
-Project edits are saved by the native GUI. Use Text only when you understand the project schema and validate the resulting model before a long run. The console records stages, evaluations and termination details; expand it to diagnose a failed or cancelled run. Do not interpret every live evaluation as an accepted improvement.
+Phase Overview switches among loaded phases while editing. Each draft has its own site values and Quick Match settings. The active simulated phase retains its assigned color. The inactive simulated phases appear gray and the observed scan keeps its normal color. Leaving Edit Structure restores their normal colors. The image export includes each displayed phase’s original color and its own Bragg marker row, regardless of the phase being edited.
 
-Closing the refinement window ends its active desktop session. Prefer Cancel and wait for completion before closing or copying a working project. Use the RietX documentation for advanced Series and project-document operations; those workflows are broader than the desktop quick-start path. [R1, R4]
+### Advanced illustration · two europium sulfide phases
 
----
-# 8. Fit Range, exclusions and plot navigation
-## Set the fitting interval
-Fit Range sits beside Show plot controls at the top right of the plot. Hover over Fit Range to see the current interval. Click it to open the transparent editor, enter From and To, and choose Set. Typed limits must be integers and From must be less than To. Applying the values closes the editor and leaves the compact button.
+B₂Eu₆S₁₄Si₂ and B₂EuS₄ illustrate why a multiphase workflow matters. Keep both candidates and compare their calculated tick sets across the observed range. If two peaks coincide, use a separated line elsewhere or independent composition evidence to distinguish them. The presence of both patterns in an overlay establishes only that both were selected for comparison.
 
-The original scan endpoints can be fractional angles. An integer entered by the user is a selection boundary, not a request to resample the data onto integer angles. The small channel count below Fit Range tells you how many measured points are currently included.
+![Two existing phase records in Structure Editing Mode. The active phase has the colored profile and Bragg strip.](manual-assets/22-multiphase.png)
 
-## Select graphically
-Open Fit Range and select range or exclude. The editor closes so the next drag on the plot can select an interval. Range changes the fitting window; exclude masks the selected region. Press Escape to leave an armed selection mode. Record why any measured region is excluded.
+<!-- page -->
 
-All resets the explicit fitting bounds to the complete experimental range. Explicit excluded regions are a separate mask: inspect and remove those separately if the aim is to include every point. Check the fitted-channel count rather than relying only on how wide the plot looks.
+![The export preview uses original phase colors and separate Bragg rows.](manual-assets/23-multiphase-export.png)
 
-## Zoom without changing the fit
-Outside selection mode, drag a zoom region or use the plot's zoom interactions to inspect peaks. Double-click resets the view. The horizontal extent is bounded by the measured experimental pattern, preventing empty margins beyond its first and last angles.
+## Start a multiphase fit
 
-The main intensity scale follows the visible region. Its lower extent uses the lower observed or calculated intensity in that region; outward zoom is limited to 110% of the highest relevant intensity. The difference panel uses its own scale. Display transformations such as square root or logarithm change how intensities are drawn, not the fitted measurements.
-
-## Recognize masks
-Grey data and shaded regions identify measurements excluded by the active fitting interval or exclusions. Included observed points should retain their normal appearance. If unexpected greying remains, inspect the interval, explicit exclusions and channel count before running again. Zooming the view alone is not the same action as excluding data.
-
-> Comparisons of fit statistics are most meaningful with the same data, fit interval, exclusions and weighting. A lower Rwp after removing difficult regions is not evidence of an improved structural model.
+Keep the original database phases intended for refinement. Select the observed scan and supported method. The launcher validates each phase structure before RietX starts. Check the project’s model panel to verify the intended phases. Refine stable background and scale before releasing phase-specific cells or profiles. A trace contribution or a pattern match score is not itself a phase fraction. Quantitative results require physically meaningful models, compatible data and scrutiny of shared peaks and bias. If one phase has an absorption-edge issue, review the source policy for the whole project in [Chapter 15](#chapter-15).
 
 ---
-# 9. Read the live plot and phase labels
-## The three plot regions
-The upper region shows observed points with calculated and background curves when available. Reflection marks below it show allowed Bragg positions, with a separate row for each phase. The lower panel displays the difference or selected residual view.
 
-On the light theme, observed points are dark, the calculated profile is orange, the background is brown-toned and the residual is grey. Phase reflection colors are separate from these curve colors. Live fitting updates the profile during calculation; final values and diagnostics should be read after termination.
+# 15. Anomalous Scattering and Absorption Edges
+<a name="chapter-15"></a>
 
-## Phase colors and percentages
-After a Rietveld result provides quantitative phase analysis, the phase with the largest weight fraction is red, the next is blue and the third is green. Additional phases use further distinct colors. Phase labels and reflection lines share their phase color. Colors can change after a new result changes the abundance ranking.
+## Interpret the warning
 
-Before quantitative fractions are available, colors identify phases without proving their abundance. A formula can appear as O₂Se₁Sm₂ [16.99%]. The bracketed number is the modeled crystalline weight percentage when available. See Chapter 13 for its assumptions and limitations.
+The atomic X-ray scattering factor includes a normal part and energy-dependent corrections **f′** and **f″**. Near an absorption edge those corrections can change rapidly. Interpolating coarse tables at the wrong energy can change predicted intensities and derived parameters. Check the element, phase, wavelength and energy presented in the absorption-edge warning. Eu-containing phases at Cu Kα near **1.5406 Å** (about **8.048 keV**) are a documented example. The warning shows which phase and source triggered its actual check.
 
-## Hover readout
-The strip above the plot reports the cursor's 2θ, d-spacing, observed, calculated and background intensity, and normalized residual when available. Phase-specific readouts follow the formula and percentage with the nearby reflection's Miller indices and angular offset. Missing values are shown as a dash rather than a fabricated number.
+| Choice | When to use it |
+|---|---|
+| Standard table | The usual policy away from blocked near-edge cases. If the warning indicates unsupported interpolation, standard-dispersion Rietveld remains blocked. |
+| Calculated Cromer–Liberman | Use the supplied calculated mode where the preflight accepts the source and supported elements. Review the near-edge model limitations, especially for quantitative work. |
+| Measured overrides | Use validated f′ and f″ values with wavelength coverage and provenance for the actual source. Record the citation, energy and values. |
+| Neglect anomalous dispersion | Explicit approximation requiring acknowledgment. The source-wide change affects the calculated intensity model. Record the choice and scientific justification. |
+| Le Bail or Pawley | Use intensity extraction if it answers the scientific question. These methods can proceed with the mode-specific dispersion bypass. |
 
-## Show plot controls
-Controls start hidden. Show plot controls and Hide occupy the same anchor position. The transparent control group can be moved using its blank drag area; double-click that area to return it to the default position. Its available choices include:
+## Confirm radiation and proceed deliberately
 
-| Control | Meaning |
-| Δ/σ | Residual normalized by the measurement uncertainty. |
-| Δ | Unnormalized observed-minus-calculated residual. |
-| Σχ² | Cumulative weighted squared residual. |
-| lin / √ / log | Intensity display transformation. |
-| Curve and phase buttons | Toggle the corresponding plotted series. |
-| data only | Simplifies the displayed data view. |
+The calculated option uses the bundled Gemmi implementation of Cromer–Liberman factors for supported elements and a single fixed wavelength in this integration. A multi-line source, an unsupported element, a nonfinite value or inadequate measured-factor coverage can block the corresponding policy. Enter independently justified measured factors. The app does not supply measured Eu values for an unspecified instrument or sample.
 
-The point-count message describes decimation used for responsive drawing. A live preview may contain fewer samples than the full measurement. Inspect and export the completed fit when preparing a final result.
+Use **Continue to Refinement** only after the selected mode and policy pass the panel’s validation. Use **Cancel / Back** to keep the existing inputs while reassessing. In the RietX toolbar the compact status indicator shows the selected dispersion policy and details. A routine policy indicator is informational. Preserve any real warning, acknowledgment and factor provenance with the refinement.
 
----
-# 10. Run a staged refinement
-## Establish a stable model first
-A staged plan frees related groups in a deliberate order. In the standard progression, scale/background settle before cell and profile parameters, followed by structural and specialized corrections. Later stages can retain parameters freed by earlier stages. Read the stage's parameter patterns before running it. [R1, R2]
+<!-- page -->
 
-1. Check the phases, wavelength, geometry, measurement and fit interval.
-2. In Plan, select an appropriate preset. Review its description and the parameters it frees.
-3. Run one stage when diagnosing a particular group, or Run all for the chosen sequence.
-4. Watch peak alignment, peak widths and the residual. Expand the console if progress appears stalled.
-5. Inspect each completed stage and the final Report. Revise one related aspect of the model at a time.
+## Example warning · Eu under Cu Kα
 
-## What to free and when
-Scale and background control broad intensity agreement. Cell and zero shift affect positions, but can be correlated. Profile terms control peak shapes. Atomic coordinates, occupancies and displacement parameters are meaningful only when a structural model and sufficient intensity information support them.
+![RietX preflight warning from the advanced Eu phase selection at 1.5406 Å. The example used the synthetic NaCl scan only to reach preflight. No Eu refinement was run.](manual-assets/24-eu-warning.png)
 
-Do not compensate for a wrong wavelength or missing phase by adding many free profile or structural parameters. Avoid using a highly flexible background to absorb genuine peaks. If occupancy and scale both vary without adequate constraints, their correlation may make the result poorly determined.
+This panel identifies the actual absorbing element and the phase used for the check. At this wavelength the issue concerns the Rietveld intensity model. Inspect **Technical details** if you need to identify the policy or trace the affected phase in a multiphase project. The calculated factors assume a single fixed emission line and do not model source bandwidth or near-edge fine structure. A measured correction is meaningful only for the relevant source and with traceable factor provenance.
 
-## Termination is information
-Converged indicates that a solver stopping criterion was satisfied. max_iter indicates an iteration limit, not automatically a valid or invalid structure. Cancelled or failed runs need inspection of their last accepted state and log. A flat cost can mean a stable solution, a poor starting point or parameters that the data cannot distinguish.
-
-## Practical diagnostic sequence
-If all peaks are displaced similarly, verify zero offset and geometry. If displacement varies systematically with angle, inspect wavelength, cell and sample displacement. If positions match but widths do not, inspect profile terms. If isolated intensity mismatches remain, examine structure, preferred orientation, omitted phases and experimental artifacts before adding corrections.
-
-> Use Report as evidence, not as an automatic instruction to alter the model. A report may decline to attribute a discrepancy when its assumptions or diagnostic gates are not satisfied. [R5]
+Theoretical atomic factors near an edge omit sample-specific effects. A calculated option passing preflight means the configured model can run. For measured data, assess whether independent factor measurements, a different source or a whole-pattern extraction better answer the question. This illustration demonstrates the warning and its available controls.
 
 ---
-# 11. Parameter changes and cycle history
-## Read the comparison panel
-The panel above the plot compares Before and After values with their refinement status. Changed only is enabled by default. It uses the underlying values and vary-state changes; two values that round to the same displayed number can still qualify as changed.
 
-The layout uses up to three compact tables, with the first three phases assigned to separate columns when space permits. Independent cell parameters are ordered a, b, c, α, β, γ at the top. Symmetry-held or equivalent redundant cell entries are skipped; not every structure needs six independent lattice entries. Other parameters follow. The default panel height accommodates six data rows; narrower windows can rearrange the columns.
+# 16. Exporting and Sharing Results
 
-## Short, readable names
-| Display example | Underlying meaning |
-| Ga₁O₁Se₅Sm₃ · a | The a lattice parameter of that phase. |
-| Ga₁O₁Se₅Sm₃.Sm1.biso | Isotropic displacement parameter of site Sm1. |
-| zero.shift | Instrument zero-shift parameter. |
-| u, v, w, x, y | Instrument profile terms, not atomic coordinates in this context. |
-| sample_displacement | Geometry sample-displacement parameter. |
-| bgr.c[0] | Background coefficient c0. |
+## Choose an export for its intended use
 
-Background coefficients are grouped under a collapsed Background entry. Click it to inspect the individual changes. Hover a value or parameter label for fuller precision or its underlying path where provided.
+| Export | Use and scope |
+|---|---|
+| PNG, JPG, TIFF | Raster figure with selected physical size and resolution. Inspect line and font readability at final publication size. |
+| SVG, PDF | Vector figure for layout, reporting and publication. Verify that symbols and phase labels remain legible in the target viewer. |
+| CSV | Numeric data from the snapshot. Simulation exports preserve the curves’ sampling grids. Refinement exports include the available profile data and separate exact Bragg angles. View styling and zoom do not truncate the refinement CSV. |
+| CIF | Copy of a selected original structure record via **Export CIF**. Choose a safe destination distinct from imported originals. |
+| .lst and .rex | Scientific listing and native project. Keep the source scan, phase CIFs and provenance alongside them. |
 
-## Precision and uncertainty
-Before and After values are displayed to four decimal places. When an estimated standard deviation is available, compact brackets give uncertainty in the last displayed decimal place: 3.9266 [27] means 3.9266 ± 0.0027. [<1] indicates a positive uncertainty too small to represent as a whole last-place unit at this precision. Missing uncertainty is omitted; it does not mean zero uncertainty.
+## Prepare a reproducible figure
 
-Fix and Free describe the before/after vary state. Display rounding does not modify the stored parameter or the values used by the engine.
+Open **Export Plot** from the relevant plot. Choose format, width, height and, for raster, resolution. Adjust the axes, legend and curve appearance where needed. Review the plotted intensity scale and displayed range. For a phase comparison, the displayed simulated phases use their original colors and distinct Bragg rows in the export. A refinement plot can show the observed, calculated, background, difference and phase tick components. Verify each component before saving.
 
-## Restore a cycle
-Choose a recorded cycle from the selector, inspect its Before and After states, then use Restore before or Restore after. Restoration checks out a model state through native history. It does not guarantee that the corresponding curves remain available: run again to obtain a fit for the restored state. Keep the project when comparing several cycles. [R4]
+Keep the final figure with the native project and listing. Include scan range, step or sampling scheme, wavelength, geometry, phase identifiers, exclusion ranges, fitting method, reported stage, weighting and any anomalous-dispersion policy. Cite the CIF source even if you used a separately documented working copy. Clearly label plots of synthetic data.
 
----
-# 12. Parameter reference
-## Structure, atom sites and symmetry
-| Parameter | Interpretation and checks |
-| a, b, c | Unit-cell lengths in Å; symmetry may tie or fix entries. |
-| α, β, γ | Cell angles in degrees; many lattices constrain one or more. |
-| Site x, y, z | Fractional coordinates relative to the unit cell. |
-| occ | Site occupancy; use chemical and crystallographic constraints. |
-| biso | Isotropic atomic displacement B, normally in Å². |
-| dof.0, dof.1, … | Independent positional degrees of freedom allowed by site symmetry. |
-| scale | Structural intensity scale; not a percentage by itself. |
+<!-- page -->
 
-A dof index is an index into a site's symmetry-allowed coordinate basis. It is not universally x, y or z, nor an atom number. Values can be displacement coordinates relative to a reference site rather than absolute fractional positions. Reanchoring during fitting can change the representation without changing the physical site. [R3]
+## Example · exported NaCl refinement
 
-In the example Ga₁O₁Se₅Sm₃ structure examined for this guide, Sm1 had independent x and z motion represented by dof.0 and dof.1, while y was fixed at 0.25. In the example O₂Se₁Sm₂ structure, Sm1's sole degree of freedom was z. These examples apply to those structures and settings only; inspect the site and symmetry before using that interpretation elsewhere.
+![The saved SVG as rendered for the manual. It contains the observed, calculated and difference profiles, NaCl tick marks and rounded agreement factors.](manual-assets/25-saved-export.png)
 
-## Instrument and profile
-Zero shift adjusts the angular origin. Sample displacement, transparency and axial terms represent geometry-dependent effects; use the units shown beside each control. Sample displacement is a physical geometry term and should not be treated as an interchangeable name for zero shift.
-
-Profile u, v and w govern the Gaussian angular-width contribution in the chosen profile model; x and y govern Lorentzian contributions. Their interpretation and units follow the selected RietX profile. Size and strain terms describe additional phase broadening. Instrument broadening, sample broadening and peak overlap can be strongly correlated. Calibrate the instrument with a suitable reference before interpreting size or strain quantitatively. [R6]
-
-## Background and specialized corrections
-The background model and its number of terms determine the available coefficients. Increasing the term count changes the model, not merely a display preference. Extinction, preferred orientation and other corrections should be introduced only for an appropriate physical reason. Check the native model and technical documentation before changing advanced terms. [R3, R6]
+An example caption for this figure would identify **NaCl synthetic powder counts**, 15–80° 2θ with a 0.02° step, single-line Cu Kα at 1.5406 Å, and the third saved Rietveld stage. Note the use of a TCHZ pseudo-Voigt profile, a Chebyshev background and full cubic cell symmetry. Cite the COD structure and preserve the matching native listing alongside the figure.
 
 ---
-# 13. Multiphase refinement and phase fractions
-## Prepare and distinguish phases
-Retain the relevant simulated structures before launching refinement. The desktop accepts up to six distinct candidate phases from the kept patterns and current preview. Verify every formula, cell and space group in Model. Selecting a tab or label identifies a phase; it does not establish that the phase is present.
 
-Fit the mixture against one selected experimental scan. The calculated curve represents the combined model, while separate Bragg rows show which phase can contribute at each angle. Strong overlap makes visual assignment and abundance estimation less certain. Missing peaks can indicate an omitted phase, a wrong cell or experimental contamination.
+# 17. Troubleshooting and Known Limitations
 
-## Meaning of the percentage
-For a suitable Rietveld result, RietX computes normalized crystalline weight fractions using the phase scale together with unit-cell contents, mass and volume. In Hill-Howard notation, the proportional contribution is S × Z × M × V and each phase is normalized by the sum over modeled phases. Raw scale values alone must not be read as percentages. [R7]
+## Search, import and simulation
 
-The desktop label uses RietX's weight_fraction result, displayed as a percentage in brackets after the chemical formula. The same fractions determine the majority/minority color ranking. The displayed fraction is the uncorrected result; a separately available microabsorption-corrected fraction should not be confused with it.
+| Symptom | Check |
+|---|---|
+| No search results | Confirm the folder was indexed. Review the AND groups, exclusions and element count. Broaden one criterion at a time. |
+| Missing formula or skipped CIF | Review the import message and the formula and site metadata. Keep the source and acquire a more complete record when reliable composition cannot be derived. |
+| unk or simulation unavailable | Check the cell, space group, fractional coordinates and explicit site occupancies. Searchable records can be incomplete. |
+| Simulated peaks appear at the wrong angles | Compare wavelength, angle units, cell and display offset. Check a known line at low and high 2θ. |
+| A line is missing | Review systematic absences, scan limits, weak intensities, overlap, and whether the selected model is the expected phase. |
+| Auto Match scores are poor | Check wavelength, background, candidate eligibility, scan coverage and possible mixtures. Inspect ranking evidence and unexplained peaks. |
+| An edit appears ineffective | Check which phase is active and whether the draft is valid. The last valid preview remains when validation rejects a change. |
 
-## What normalization does not establish
-Fractions sum over the modeled crystalline phases. They do not automatically measure amorphous content, unidentified material or an unmodeled phase. A two-phase result totaling 100% does not prove the sample contains only those two phases. Absolute amorphous quantification needs an appropriate experimental and analytical method, such as a suitable standard-based approach.
+### Diagnose the first mismatch
 
-Preferred orientation, microabsorption, overlapping peaks, inaccurate structures, occupancies and poorly known background can bias phase fractions. Report these assumptions with any quantitative claim. Do not infer weight percentages from Le Bail or Pawley intensity extraction as if it were a structural Rietveld quantification.
+Start with the strongest isolated line you can index confidently. Confirm the angle, d-spacing and wavelength, then check a second line well separated in 2θ. A similar angular discrepancy at both lines suggests a zero adjustment, while a growing discrepancy with angle can point to a cell or wavelength difference. If neither candidate line accounts for the observation, revisit chemistry and indexing before broadening the search tolerance.
 
-## Review before reporting
-Check that each phase accounts for distinctive reflections and has a plausible refined structure. Compare the final calculated pattern over the whole fitted range. Inspect phase uncertainties and correlations where available in the result/report; the short percentage label alone is not an uncertainty statement. Preserve the full project and identify the exact cycle used for the reported fractions.
+If a CIF provides cell and symmetry metadata without a complete site model, keep it as an identification clue and obtain the full structural record before calculating intensities. Re-index after correcting a separate copy. Preserve the original publication data and write down any added metadata.
 
----
-# 14. Statistics, uncertainty and diagnostics
-## Read Rwp and GoF together
-Rwp is a weighted profile residual, shown as a percentage in the GUI. It compares observed and calculated intensities across included data. GoF compares weighted misfit with the expected statistical scale and depends on the weighting and effective degrees of freedom. Consult the pinned engine's statistics definition when reproducing a reported number. [R5, R8]
+## Refinement and files
 
-A lower Rwp can result from a better model, a changed fitting interval, altered weighting or more flexible parameters. Compare equivalent data selections. A GoF near one is meaningful only if the uncertainty model is appropriate; it is not a universal pass/fail threshold.
+| Symptom | Check |
+|---|---|
+| Preflight or canonical CIF error | Read the phase-specific error and diagnostic details. Correct a separate working input or select a complete record. |
+| Run stalls, fails or reaches a bound | Return to the last stable stage. Verify data and geometry, constrain more terms and release fewer together. Review solver diagnostics. |
+| Small Rwp with structured residuals | Compare all lines and baseline regions. Check missing phases, position errors, profile mismatch, preferred orientation and weights. |
+| Absorption-edge warning | Review the actual phase, element and source. Use a validated policy or an appropriate extraction method. |
+| Listing ownership conflict | Identify the project and owned report. Preserve each project and any archived listing before reusing the filename. |
+| Project cannot reopen | Verify the whole .rex directory, permissions and original scan path. Restore a known saved state and retain diagnostics. |
+| App or PDF will not open | Check release architecture, permissions, system PDF association and your distributor’s signing instructions. |
 
-## Residual shape matters
-| Observation | Checks to consider |
-| Systematic offsets at many peaks | Wavelength, zero shift, cell and sample geometry. |
-| Width-dependent positive/negative features | Instrument profile, size/strain and overlap. |
-| Isolated missing peaks | Additional phases, contamination or incorrect symmetry. |
-| Smooth residual curvature | Background model and measured background treatment. |
-| Large localized intensity disagreement | Structural model, orientation, occupancy or absorption. |
+Real-world limits include overlapping reflections, incomplete structures, noisy data, fit-parameter correlation and mismatch between the physical specimen and the model. Packaged platform behavior, signing and notarization require release-level verification.
 
-These are diagnostic possibilities, not unique explanations. A plotted discrepancy does not identify one cause by itself.
+### Recover a documented state
 
-## Standard deviations are conditional
-An estimated standard deviation is derived under the fitted model and statistical assumptions. It does not include every systematic error from sample preparation, calibration or omitted physics. A missing or very large uncertainty, extreme correlations or parameters pinned at bounds can indicate weak identifiability.
-
-Tied or constrained parameters need special interpretation: their displayed uncertainty can depend on the independent parameterization. Fixed parameters are not independently estimated just because they have a numerical value. Preserve full precision in the project; the four-decimal table is a readable summary.
-
-## Report and history
-Report can organize misfit regions, unmatched peaks, parameter identifiability and model-based diagnostic evidence. Some sections are absent when prerequisites are not met. Read abstention reasons and diagnostic gate failures before acting on a proposed explanation. Suggestions are advisory; they do not replace checking the physics. History records the model states that allow you to compare or restore an earlier choice. [R4, R5]
+If the solver fails, record the stage name, warning, range and latest valid parameters before retrying. Reopen the saved project through Work Folder and verify its identity in History. Inspect which terms were varied at the failed stage and return to the last defensible state. If an output file is locked, close the external program using that file and check that you can create a separate test file in the work folder. Keep the previous report and native project intact while resolving a collision.
 
 ---
-# 15. Export plots and numerical data
-## Capture the intended result
-Choose Export Plot from the relevant PXRD or refinement window. It opens an independent editor containing a snapshot. A later refinement does not silently update that snapshot. For a final figure, wait for completion and open a fresh export window.
 
-1. Set width and height in inches. For raster output, choose resolution. The current export preset is 5 × 5 inches at 600 dpi; confirm the fields before saving.
-2. Select a format. Check the preview's aspect ratio and the intended X/Y limits.
-3. Use the available axis, label and font controls to set titles, tick formatting and readable text sizes.
-4. Open Curve appearance… and select the curve before editing its color, line or marker style and visibility.
-5. Position the legend and available statistics away from peaks. Verify that phase colors and labels remain interpretable.
-6. Choose Save plot…, select a destination, confirm the saved message and inspect the resulting file.
+# 18. Glossary and Quick Reference
 
-| Format | Best use and behavior |
-| PNG | Lossless raster image for reports and presentations. |
-| JPG | Compressed raster image; inspect fine lines for artifacts. |
-| TIFF | Raster workflows requiring TIFF and resolution metadata. |
-| SVG / PDF | Vector artwork; remains sharp when scaled. DPI does not increase vector detail. |
-| CSV | Snapshot data for numerical analysis, not a styled image. |
+## Crystallographic and fitting terms
 
-## Dimensions and data limits
-Raster pixel dimensions equal inches × dpi on each axis. A 6 × 4 inch image at 300 dpi is 1800 × 1200 pixels. The editor allows width 4-24 inches, height 3-18 inches and resolution 72-1200 dpi, subject to a 40-megapixel raster limit. Reduce dimensions or dpi if that limit is exceeded.
-
-The preview fits its on-screen area and is not a promise of physical print size. Full pattern restores the complete captured X extent; inspect Y limits independently. Export presentation changes do not modify refinement parameters.
-
-## Understand CSV
-Refinement CSV exports the snapshot's profile data and a separate list of exact Bragg angles; the reflection list is not row-aligned to the profile sampling grid. Blank cells pad shorter lists. In this build the reflection header reads Bragg Refelctions. Plot zoom and styling do not crop the refinement CSV.
-
-Simulated-pattern CSV uses separate angle/intensity pairs on the curves' own grids and exports visible curves. Export .xy is a separate simulated-profile export. Live snapshots may be decimated; prefer completed-fit data for detailed analysis.
-
----
-# 16. Save, restore and reproduce a result
-## A useful analysis record
-Preserve the original experimental measurement, source CIFs, instrument/radiation settings, the complete refinement work folder, and the final exported figures or numerical snapshots. Identify the method, fitting interval, excluded regions, selected plan and exact final cycle.
-
-The desktop prepares copied inputs in its work folder. The native .rex project stores the working model and history. The desktop also records cycle comparisons for its Before/After panel. Keep associated files together rather than selecting one convenient-looking file and discarding the rest.
-
-## Restore deliberately
-Use the Parameter changes cycle selector and Restore before/after for a comparison cycle, or History for the native model-state tree. Review the restored values and vary flags. If fitted curves disappear or a no-fit message appears, rerun the model: a history checkout restores parameter state, not necessarily a cached fit. [R4]
-
-To compare two modeling choices, start from a known recorded state, change one related group and run again using equivalent observations and weights. Keep both history branches when they address different hypotheses. A favorable rounded table or a lower headline residual alone is not enough to choose between them.
-
-## Reopen after a restart
-Use Open… in the refinement window to open the saved native project through its project selection workflow. Confirm that its experimental data and phase inputs resolve. Check the active history state and run again if necessary. The earlier standalone GUI's Load checkpoint and Resume refinement instructions do not describe the current integrated workflow.
-
-## Suggested reporting record
-| Item | Record |
-| Software | X-ray Suite 1.1.0; RietX 1.4.0; build/commit when available. |
-| Measurement | File, radiation/wavelength, geometry and sample conditions. |
-| Model | Phases, source CIFs, constraints and corrections. |
-| Refinement | Method, stage plan, fit limits, exclusions and uncertainty model. |
-| Result | Termination, statistics, diagnostics, uncertainties and chosen cycle. |
-| Quantification | Modeled crystalline basis and relevant phase-fraction assumptions. |
-
-Back up projects after fitting has stopped. An exported PDF plot or screenshot is a presentation artifact, not a replacement for the numerical model and provenance.
-
----
-# 17. Troubleshooting
-| Symptom | What to check or do |
-| No search results | Confirm import succeeded; relax exclusions, element counts and cell limits. |
-| CIF import fails | Read its individual error; check syntax, data blocks, cell and symmetry content. |
-| Structure cannot simulate | Check that atoms, symmetry and cell information are complete. Refresh changed sources. |
-| Instrument file rejected | Verify supported RAW variant or single-scan format. Export a two-column angle/intensity file if needed. |
-| Peaks occur at wrong angles | Verify 2θ units, wavelength, cell and measurement geometry before fitting offsets. |
-| Refinement window cannot start | Confirm the installed distribution contains its refinement runtime. Source builds need the setup described in README. |
-| No fitted curves | Run the prepared or restored model; inspect the console for errors. Check curve visibility. |
-| Live updates seem slow | Read the active stage and evaluation log. Large multiphase models can have expensive evaluations. |
-| Grey points remain | Inspect Fit Range and explicit exclusions; All resets range bounds, not every exclusion. |
-| Plot looks compressed | Reset the view by double-clicking and check the intensity transform and selected curves. |
-| A parameter cannot be freed | Inspect symmetry, ties, mode-specific holds and Advanced details. |
-| Values look unchanged | Four-decimal rounding can conceal small changes; inspect full values and vary-state changes. |
-| Background rows are missing | Expand Background in Parameter changes; check Changed only. |
-| Fraction missing or implausible | Confirm Rietveld mode, a completed QPA result and credible phase/instrument models. |
-| Restore removes curves | History restores the model. Run again to produce a corresponding fit. |
-| Export looks stale | Open a new Export Plot snapshot after the intended fit finishes. |
-| Manual does not open | Check that the PDF is bundled and the system has a default PDF viewer. |
-
-## When reporting a problem
-Include the app and engine versions, method, phase count, last action, termination or console error, and whether the issue occurs before, during or after fitting. Preserve a minimal project and input files that reproduce it. A screenshot helps explain layout issues; numerical problems usually also require the model and data.
-
----
-# 18. RietX references and glossary
-## Versioned reference material
-Technical guidance in this manual was checked against the bundled RietX 1.4.0 source at commit 41c5f64ed88070a7acbd1bab1c074478c88df9f3. The desktop implementation is authoritative for the custom controls described here. The public manual may document a newer release.
-
-The following chapter paths are relative to docs/manual/using/ in the pinned source. The PDF links lead to that exact revision, making the reference reproducible.
-
-| Reference | RietX chapter and use in this guide |
-| R1 | gui-quickstart.md and gui-guide.md: native workflow and tabs. |
-| R2 | refining.md and concepts.md: methods, plans and staged fitting. |
-| R3 | model.md and constraints.md: parameters, holds and constraints. |
-| R4 | history.md and files.md: project persistence and checkout. |
-| R5 | report.md: diagnostics, evidence and abstentions. |
-| R6 | Technical profiles.md and microstructure.md: broadening models. |
-| R7 | qpa.md: crystalline weight fractions and correction assumptions. |
-| R8 | results.md and data.md: statistics, measurement and uncertainty. |
-
-Pinned source: https://github.com/yue-here/rietx/tree/41c5f64ed88070a7acbd1bab1c074478c88df9f3/docs/manual
-
-Public documentation: https://rietx.org/manual.html
-
-## Short glossary
 | Term | Meaning |
-| CIF | Crystallographic Information File containing structure data and metadata. |
-| PXRD | Powder X-ray diffraction. |
-| 2θ / d | Scattering angle / lattice-plane spacing. |
-| hkl | Miller indices identifying a reflection. |
-| DOF | Independent degree of freedom in the model parameterization. |
-| ESD | Estimated standard deviation under the fitted statistical model. |
-| QPA | Quantitative phase analysis. |
-| FWHM | Full width at half maximum of a peak. |
-| Mask | Selection that excludes observations from fitting. |
-| Checkout | Restoration of a recorded model state in history. |
+|---|---|
+| CIF | Crystallographic Information File. Holds structure metadata, cell, symmetry and, when present, atomic sites. |
+| Space group | Symmetry of the crystal in three dimensions, including centering and operations. |
+| Atomic site | Independent representative position, with an element and occupancy. Symmetry generates equivalent positions. |
+| d and HKL | Interplanar spacing and Miller indices of the corresponding lattice planes. |
+| FWHM | Full width at half maximum of a peak. The main simulation width is a display setting. |
+| Bragg tick | Marker of a calculated reflection position, independent of peak height. |
+| Constraint · uncertainty | An exact relationship or fixed value, and an estimate of precision under the fitted model. |
+| Residual · fit range | Observed minus calculated intensity, and the channels included in the fit. |
+| Native stage | Saved step with parameters, flags and refinement outcomes available for review. |
 
-This manual was rewritten for X-ray Suite's current interface. The older CIF Crystal Data PDF and Word document, if retained in a development checkout, are historical documents and should not be used as current instructions.
+## Controls and shortcuts
+
+| Location | Shortcut or action |
+|---|---|
+| Quick search field | Enter runs the search. Use the periodic table for element criteria. |
+| Workspace splitter | Drag or use arrow keys. Enter or double-click restores its default. |
+| Atomic-site cells | Double-click or F2 to edit. Enter commits, Tab commits and moves, Escape cancels. |
+| HKL or RietX Advanced menu | Escape closes the menu. In RietX Advanced, arrow keys navigate and Home selects the first item. |
+| Data files | CIF for structures. XY, TXT, CSV, DAT, XRDML, RAS, RASX and supported RAW for PXRD. |
+| Native project and report | .rex directory for state and history. .lst for a human-readable scientific record. |
+
+<!-- page -->
+
+## Publication checklist
+
+Record sample provenance and preparation, diffractometer and geometry, radiation lines and wavelengths, scan range, step and counting conditions. Describe the phase models with CIF identifiers and any changes to the originals. Record constraints and exclusions, fit stages, background and profile models, corrections, dispersion policy and factor sources. Preserve observed and calculated curves, residuals, Bragg markers, statistics and uncertainties. Report features the model does not explain. Retain the native project, input scan and listing.
+
+## References and tutorial inputs
+
+**Halite structure.** R. W. G. Wyckoff, *Crystal Structures*, 2nd ed., vol. 1 (1963), pp. 85–237. AMCSD 0011009. [COD 9008678](https://www.crystallography.net/cod/9008678.html). The [public CIF mirror](https://github.com/manassharma07/CrystalVisualizer/blob/master/app/src/main/assets/crystals/halides/NaCl-Halite.cif) contains the source file used for the tutorial.
+
+**Reflection conditions.** [IUCr Online Dictionary of Crystallography](https://dictionary.iucr.org/Reflection_conditions).
+
+**Powder refinement practice.** L. B. McCusker and colleagues, [Rietveld refinement guidelines](https://journals.iucr.org/j/issues/1999/01/00/gl0561/), *Journal of Applied Crystallography* 32 (1999), 36–50.
+
+**RietX.** [Manual source pinned to the integrated 1.4.0 revision](https://github.com/yue-here/rietx/tree/41c5f64ed88070a7acbd1bab1c074478c88df9f3/docs/manual).
+
+**Anomalous dispersion.** [Gemmi scattering documentation](https://gemmi.readthedocs.io/en/stable/scattering.html).
+
+In the editable manual distribution, the **manual-example** folder contains the published CIF, the occupancy-completed import copy, the synthetic XY and the generator. The PDF and its screenshots remain readable offline. Reference links use public URLs and may require a network connection.

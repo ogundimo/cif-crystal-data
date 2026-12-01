@@ -3,7 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
 import { access, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { basename, dirname, extname, join } from 'node:path';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import { experimentalExtensions, readExperimentalPoints } from './experimentalImport';
 import { parsePreparationFailure } from './refinementPreparation';
 import type { RefinementPreparationFailure } from '../shared/refinementPreparation';
@@ -35,7 +35,7 @@ async function importExperimentalPath(path: string): Promise<ExperimentalPattern
     const engine = enginePaths();
     const points = await readExperimentalPoints(path, engine.python, join(dirname(engine.script), 'convert_pxrd.py'));
     if (points.length > 200_000) throw new Error('Choose a pattern with at most 200,000 points.');
-    const data = { id: randomUUID(), fileName: basename(path), folder: dirname(path), points };
+    const data = { id: randomUUID(), fileName: basename(path), folder: dirname(path), sourcePath:resolve(path), points };
     sources.set(data.id, { data, path, mtime: info.mtimeMs, size: info.size });
     setExperimentalImportFolder(data.folder);
     return data;

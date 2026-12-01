@@ -6,9 +6,10 @@ import PublicationReference from './PublicationReference';
 
 interface Props {
   entry: EntryRow;
+  viewerEnabled?: boolean;
 }
 
-export default function CompoundInfoPanel({ entry }: Props) {
+export default function CompoundInfoPanel({ entry, viewerEnabled = true }: Props) {
   const [activeTab, setActiveTab] = useState<'data' | 'structure'>('data');
   const [structureOpened, setStructureOpened] = useState(false);
   function selectTab(tab: 'data' | 'structure') {
@@ -237,7 +238,7 @@ export default function CompoundInfoPanel({ entry }: Props) {
       </section>
       <div id="structure-pane" role="tabpanel" aria-labelledby="compound-tab-structure" hidden={activeTab!=='structure'}
         className="min-h-0 min-w-0 flex-1" style={{display:activeTab==='structure'?'grid':'none'}}>
-        {structureOpened && canVisualize && <JSmolViewer entry={entry} atomSites={atomSites} />}
+        {viewerEnabled && structureOpened && canVisualize && <JSmolViewer entry={entry} atomSites={atomSites} />}
       </div>
     </div>
   );

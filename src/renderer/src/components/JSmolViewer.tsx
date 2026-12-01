@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { AtomSiteRow, EntryRow } from '../../../shared/types';
+import type { AtomSiteRow, CifViewerSource, EntryRow } from '../../../shared/types';
 import { CrystalViewerRuntime, type ViewerRequest, type ViewerResult } from '../jsmol/runtime';
 import type { CrystalAxis, CrystalRepresentation, CrystalSupercellSize } from '../jsmol/scripts';
 import CrystalLegend, { type CrystalLegendMode } from './CrystalLegend';
@@ -8,6 +8,7 @@ import CrystalAxes from './CrystalAxes';
 interface Props {
   entry: EntryRow;
   atomSites: AtomSiteRow[];
+  source?: CifViewerSource;
 }
 
 type ViewState =
@@ -51,7 +52,7 @@ function formatUnitCell(values: [number, number, number, number, number, number]
   return `a ${a.toFixed(4)} · b ${b.toFixed(4)} · c ${c.toFixed(4)} Å · α ${alpha.toFixed(2)}° · β ${beta.toFixed(2)}° · γ ${gamma.toFixed(2)}°`;
 }
 
-export default function JSmolViewer({ entry, atomSites }: Props) {
+export default function JSmolViewer({ entry, atomSites, source }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const runtimeRef = useRef<CrystalViewerRuntime | null>(null);
@@ -177,6 +178,7 @@ export default function JSmolViewer({ entry, atomSites }: Props) {
     const request: ViewerRequest = {
       entryId: entry.id,
       expectedFileName: entry.source_filename,
+      source,
       representation,
       unitCellVisible,
       labelsVisible,
@@ -185,7 +187,7 @@ export default function JSmolViewer({ entry, atomSites }: Props) {
     desiredRequest.current = request;
     setView((current) => ({ phase: 'loading', pendingFileName: entry.source_filename, result: current.result }));
     if (readyRef.current) runtimeRef.current?.request(request);
-  }, [entry.id, entry.source_filename, supercellSize]);
+  }, [entry.id, entry.source_filename, source, supercellSize]);
 
   function chooseRepresentation(value: CrystalRepresentation): void {
     setRepresentation(value);
@@ -307,7 +309,7 @@ export default function JSmolViewer({ entry, atomSites }: Props) {
       <div
         ref={viewportRef}
         className="relative min-h-0 flex-1 overflow-hidden bg-[#071018]"
-        onDoubleClickCapture={() => {
+        onDoubleClickCapture={source ? undefined : () => {
           if (!controlsOpen) {
             runtimeRef.current?.setCellParametersVisible(true);
             runtimeRef.current?.setPolyhedraPicking(true);
@@ -315,7 +317,7 @@ export default function JSmolViewer({ entry, atomSites }: Props) {
             setControlsOpen(true);
           }
         }}
-        title={controlsOpen ? undefined : 'Double-click to open viewer controls'}
+        title={source || controlsOpen ? undefined : 'Double-click to open viewer controls'}
       >
         <div ref={hostRef} className="absolute inset-0" data-testid="jsmol-host" />
         {view.phase === 'ready' && <CrystalAxes runtime={runtimeRef.current} />}
@@ -355,6 +357,11 @@ export default function JSmolViewer({ entry, atomSites }: Props) {
           </div>
         )}
       </div>
+
+      {source && view.phase === 'ready' && status?.unitCell &&
+        <div className="shrink-0 break-words border-t border-stroke bg-[#f7f9fb] px-2 py-1 text-[10px]" data-testid="live-structure-cell">
+          {formatUnitCell(status.unitCell)}
+        </div>}
 
       {controlsOpen && <div className="border-t border-stroke bg-[#f7f9fb] px-2 py-1 text-[10px] leading-4 text-[#33475b]" aria-live="polite">
         {status ? (

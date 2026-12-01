@@ -685,7 +685,8 @@ async function run() {
   await search();
   await scrollToEnd();
   assert.equal(await window.webContents.executeJavaScript('window.appRegression.pending.length'), 1);
-  await clickButton('Reset search');
+  assert.ok(await window.webContents.executeJavaScript(`!Array.from(document.querySelectorAll('.app-toolbar button')).some(button=>button.textContent.includes('Reset search'))`));
+  await search();
   await window.webContents.executeJavaScript('window.appRegression.pending.shift()()');
   await search();
   await scrollToEnd();
@@ -772,17 +773,30 @@ async function run() {
   console.log('✓ About focus/Escape, persisted layout after reload, and splitter accessibility');
   await window.webContents.executeJavaScript("document.querySelector('[aria-label=\"Resize upper area and PXRD pattern\"] ').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))" );
   await pause(100);
-  writeFileSync(join(__dirname,'../build/workspace-layout.png'), (await window.webContents.capturePage()).toPNG());
+  writeFileSync(join(app.getPath('userData'),'workspace-layout.png'), (await window.webContents.capturePage()).toPNG());
+  await window.webContents.executeJavaScript(`window.cifApi.importExperimental=async()=>({id:'mode-switch',fileName:'mode-switch.xy',
+    points:[{twoTheta:10,intensity:1},{twoTheta:20,intensity:5},{twoTheta:40,intensity:2}]});void 0;`);
+  await clickButton('Import Exp.');
+  await waitForRenderer(window, `!!document.querySelector('[data-experimental-id="mode-switch"]')`, 'experimental overlay');
   const preservedPatterns = await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('[data-testid="pxrd-pattern-row"]')).map(row => row.textContent)`);
-  await clickButton('Reset search');
-  assert.ok(await window.webContents.executeJavaScript("document.body.textContent.includes('No structures imported')"));
+  const criteria = await window.webContents.executeJavaScript(`window.appRegression.requests.at(-1).filter`);
+  const resultId = await window.webContents.executeJavaScript(`document.querySelector('tr[aria-selected="true"]')?.dataset.entryId`);
+  await clickButton('Edit Structure');
+  await waitForRenderer(window, `document.querySelector('[data-testid="integrated-structure-editor"]')?.checkVisibility()`, 'integrated editor');
+  assert.ok(await window.webContents.executeJavaScript(`document.querySelector('[data-experimental-id="mode-switch"]').checkVisibility()`));
+  await clickButton('Quick search');
+  assert.equal(await window.webContents.executeJavaScript(`document.querySelector('#quick-search-space-group-number').value`), '1');
+  await clickButton('Cancel');
+  assert.ok(await window.webContents.executeJavaScript(`document.querySelector('[data-experimental-id="mode-switch"]').checkVisibility()`));
+  assert.deepEqual(await window.webContents.executeJavaScript(`window.appRegression.requests.at(-1).filter`),criteria);
+  assert.equal(await window.webContents.executeJavaScript(`document.querySelector('tr[aria-selected="true"]')?.dataset.entryId`),resultId);
   await search();
   await waitForRenderer(window, `!!document.querySelector('[data-testid="pxrd-pattern-row"]')`, 'retained simulations after resetting search');
   assert.deepEqual(await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('[data-testid="pxrd-pattern-row"]')).map(row => row.textContent)`), preservedPatterns, 'resetting search discarded retained simulations');
   await window.webContents.executeJavaScript("window.cifApi.searchPage = async () => ({ rows: [], total: 0 }); undefined");
   await search();
   assert.ok(await window.webContents.executeJavaScript("document.body.textContent.includes('No matching results')"));
-  console.log('✓ keyboard result selection, both workspace dividers, and search-reset empty state');
+  console.log('✓ keyboard result selection, both workspace dividers, and search/edit mode switching');
   window.destroy();
 }
 

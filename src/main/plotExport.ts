@@ -1,7 +1,7 @@
 import { app,BrowserWindow,dialog,ipcMain,nativeImage } from 'electron';
 import { screenWindowBounds,keepWindowOnScreen } from './windowBounds';
 import { writeFile } from 'node:fs/promises';
-import { join,extname } from 'node:path';
+import { join,extname,isAbsolute } from 'node:path';
 import { phaseReflectionDesign,exportPlotDesign,renderPlotSvg,renderPlotCsv,plotExportFilename,validatePlotSnapshot,type PlotSnapshot,type PlotFormat } from '../shared/plot';
 import { encodeTiff,jpegWithDpi,pngWithDpi } from './plotImages';
 
@@ -57,7 +57,8 @@ export function registerPlotExportHandlers(mainDir:string) {
     try {
       const format=snapshot.design.format,parent=BrowserWindow.fromWebContents(event.sender);
       const formats:PlotFormat[]=[format,...(['png','jpg','tiff','svg','pdf','csv'] as PlotFormat[]).filter(f=>f!==format)];
-      const options={title:'Export refinement plot',defaultPath:join(app.getPath('documents'),plotExportFilename(snapshot)),filters:formats.map(f=>({name:f==='csv'?'CSV data':f==='svg'||f==='pdf'?f.toUpperCase()+' (vector)':f.toUpperCase()+' image',extensions:f==='jpg'?['jpg','jpeg']:f==='tiff'?['tiff','tif']:[f]}))};
+      const outputFolder=typeof snapshot.outputFolder==='string' && isAbsolute(snapshot.outputFolder) ? snapshot.outputFolder : undefined;
+      const options={title:'Export refinement plot',defaultPath:join(outputFolder??app.getPath('documents'),plotExportFilename(snapshot)),filters:formats.map(f=>({name:f==='csv'?'CSV data':f==='svg'||f==='pdf'?f.toUpperCase()+' (vector)':f.toUpperCase()+' image',extensions:f==='jpg'?['jpg','jpeg']:f==='tiff'?['tiff','tif']:[f]}))};
       const selected=parent?await dialog.showSaveDialog(parent,options):await dialog.showSaveDialog(options);
       if(selected.canceled||!selected.filePath)return null;
       const suffix=extname(selected.filePath).toLowerCase();
@@ -65,7 +66,12 @@ export function registerPlotExportHandlers(mainDir:string) {
       if(!selectedFormat)throw new Error('Choose a PNG, JPG, TIFF, SVG, PDF or CSV file extension.');
       const selectedSnapshot={...snapshot,design:{...snapshot.design,format:selectedFormat}};
       validatePlotSnapshot(selectedSnapshot);
-      await writeFile(selected.filePath,await plotBytes(selectedSnapshot));return selected.filePath;
+      try { await writeFile(selected.filePath,await plotBytes(selectedSnapshot),{flag:outputFolder?'wx':'w'}); }
+      catch(error) {
+        if(outputFolder && (error as NodeJS.ErrnoException).code==='EEXIST')throw new Error('That export already exists. Choose a new filename.');
+        throw error;
+      }
+      return selected.filePath;
     } finally {saving.delete(id);}
   });
 }

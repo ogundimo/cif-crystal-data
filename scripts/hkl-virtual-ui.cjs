@@ -32,6 +32,11 @@ app.whenReady().then(async()=>{
   win.setSize(460,540);await wait('innerWidth<500');
  }
  await click('Edit Structure');await wait(`document.querySelectorAll('[aria-label="Calculated phases"] [role="tab"]').length===2`);
+ await wait(`document.querySelector('[data-testid="live-structure-cell"]')?.textContent.includes('a 4.0000')`);
+ const split=await js(`(()=>{const panels=[...document.querySelector('[data-testid="structure-editing-workspace"]').children].map(e=>e.getBoundingClientRect().width);return panels[0]/(panels[0]+panels[1]);})()`);
+ assert.ok(Math.abs(split-.75)<.01);
+ assert.ok(await js(`document.querySelector('[data-testid="pxrd-chart"]').checkVisibility()`));
+ await click('Float');
  const editor='[data-testid="floating-structure-editor"]';
  const bounds=()=>js(`(()=>{const e=document.querySelector('${editor}'),r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height,innerWidth,innerHeight];})()`);
  const [initialX,initialY,initialWidth,initialHeight,initialVw,initialVh]=await bounds();
@@ -93,7 +98,7 @@ app.whenReady().then(async()=>{
  assert.deepEqual(await plotBounds(),plotBefore);
  await input('Editor opacity',60);
  const remembered=await bounds();
- await click('Close');await click('Edit Structure');
+ await click('Close');await click('Edit Structure');await click('Float');
  assert.deepEqual(await bounds(),remembered);
  assert.equal(await js(`document.querySelector('[aria-label="Editor opacity"]').value`),'60');
  await input('Editor opacity',100);
@@ -126,12 +131,28 @@ app.whenReady().then(async()=>{
  assert.equal(await childJs(`document.querySelectorAll('[role="tab"]')[1].getAttribute('aria-selected')`),'true');
  await childJs(`document.querySelector('[role="tab"]').click()`);
  const quickBefore=await js(`document.querySelector('[data-role="pxrd-bragg-tick"]').getAttribute('data-two-theta')`);await input('Cell scale [%]',1,childJs);await pause(100);const quickAfter=await js(`document.querySelector('[data-role="pxrd-bragg-tick"]').getAttribute('data-two-theta')`);assert.notEqual(quickAfter,quickBefore);assert.equal(await js('window.virtualUi.workerStarts'),0);
+ await wait(`document.querySelector('[data-testid="live-structure-cell"]')?.textContent.includes('a 4.0400')`);
 
  await input('Element site 1','Sr',childJs);await wait(`window.virtualUi.workerStarts===1 && !!document.querySelector('[data-testid="virtual-phase-notice"]')`);await pause(80);
+ const liveTitle='document.querySelector(\'[data-testid="live-structure-view"] h2\').textContent';
+ await wait(`(${liveTitle}).includes('Sr') && !!document.querySelector('[data-testid="live-structure-cell"]')`);
  const detachedProfile=(await snapshot()).frame.simulatedProfiles.sim0;
+ const jsmolAtoms=`(()=>{
+  const host=document.querySelector('[data-testid="live-structure-view"] [data-testid="jsmol-host"]');
+  const applet=Object.entries(Jmol._applets).find(([id])=>document.getElementById(id+'_appletdiv')?.closest('[data-testid="jsmol-host"]')===host)?.[1];
+  if(!applet||!document.querySelector('[data-testid="live-structure-cell"]'))return null;
+  return {
+   atoms:Jmol.getPropertyAsArray(applet,'atomInfo','(visible)'),
+   occupancy:Number(Jmol.getPropertyAsArray(applet,'evaluate','{elemno=38}.occupancy'))
+  };
+ })()`;
+ const liveBefore=await js(jsmolAtoms);
+ assert.ok(liveBefore?.atoms.some(atom=>atom.elemno===38),'JSmol rendered the edited species');
  await input('Occupancy site 1',2,childJs);await pause(350);
  assert.match(await childJs(`document.querySelector('[role="alert"]').textContent`),/last valid simulated pattern/i);
  assert.deepEqual((await snapshot()).frame.simulatedProfiles.sim0,detachedProfile);
+ assert.match(await js(liveTitle),/Sr/);
+ assert.deepEqual(await js(jsmolAtoms),liveBefore,'invalid draft preserves the actual JSmol atoms');
  await togglePin(childJs,'Pin (Attach)','lucide-pin-off');
  await wait(`!!document.querySelector('${editor}')`);
  assert.deepEqual(await bounds(),remembered);
@@ -144,8 +165,10 @@ app.whenReady().then(async()=>{
  await input('Occupancy site 1',2);await pause(450);assert.equal(await js('window.virtualUi.workerStarts'),1);assert.deepEqual((await snapshot()).frame.simulatedProfiles.sim0,validProfile);assert.match(await js(`document.querySelector('[role="alert"]').textContent`),/last valid simulated pattern/i);
  await input('Occupancy site 1',.7);await input('x site 1',.1);await input('x site 1',.12);await wait(`window.virtualUi.workerStarts===2 && !document.querySelector('[data-testid="virtual-preview"]').textContent.includes('Updating pattern')`);
  assert.notDeepEqual((await snapshot()).frame.simulatedProfiles.sim0,validProfile,'latest debounced atomic model applied');
+ await wait(`(()=>{const live=${jsmolAtoms};return live?.atoms.some(atom=>atom.elemno===38&&Math.abs(atom.fx-.12)<.001)
+   && (Math.abs(live.occupancy-.7)<.001 || live.occupancy===70);})()`);
 
- await click('Close');await wait(`!document.querySelector('[aria-label="Element site 1"]')`);assert.ok(await js(`!!document.querySelector('[data-testid="virtual-phase-notice"]')`));
+ await click('Close');await wait(`!document.querySelector('[aria-label="Element site 1"]')?.checkVisibility()`);assert.ok(await js(`!!document.querySelector('[data-testid="virtual-phase-notice"]')`));
  const afterClose=await snapshot();assert.notDeepEqual(afterClose.frame.simulatedProfiles.sim0,baseline.frame.simulatedProfiles.sim0);assert.deepEqual(afterClose.frame.simulatedProfiles.sim1,baseline.frame.simulatedProfiles.sim1);
  await click('Edit Structure');await wait(`!!document.querySelector('[aria-label="Element site 1"]')`);assert.equal(await js(`document.querySelector('[aria-label="Element site 1"]').value`),'Sr');assert.equal(await js(`document.querySelector('[aria-label="Cell scale [%]"]').value`),'1');
  await click('Reset Structure');await wait(`!document.querySelector('[data-testid="virtual-phase-notice"]')`);assert.equal(await js(`document.querySelector('[aria-label="Cell scale [%]"]').value`),'1','structure reset preserves lattice');
@@ -154,10 +177,12 @@ app.whenReady().then(async()=>{
  await js(`document.querySelector('[aria-label^="Remove simulated pattern"]')?.click()`);await wait(`document.querySelectorAll('[aria-label="Calculated phases"] [role="tab"]').length===1`);
 
  win.setSize(460,820);await pause(180);assert.equal(await js('document.documentElement.scrollWidth>innerWidth'),false);
+ await wait(`document.querySelector('[data-testid="live-structure-view"] canvas')?.getBoundingClientRect().width > 0`);
+ await click('Float');
  const [left,top,w,h,viewportWidth,viewportHeight]=await bounds();assert.ok(left>=0&&top>=0&&left+w<=viewportWidth&&top+h<=viewportHeight);
  await drag(22,45);assert.ok(Math.abs((await bounds())[1]-31)<2);
  fs.writeFileSync(path.join(artifacts,'unified-editor-narrow.png'),(await win.webContents.capturePage()).toPNG());
- await click('Close');await wait(`!document.querySelector('[aria-label="Element site 1"]')`);win.setSize(1440,960);await pause(100);
+ await click('Close');await wait(`!document.querySelector('[aria-label="Element site 1"]')?.checkVisibility()`);win.setSize(1440,960);await pause(100);
  await click('HKL ▾');await js(`document.querySelector('[aria-label="HKL families"] button').click()`);await pause(50);const exported=await snapshot();assert.ok(exported.design.bragg.labelHkls.length>0);assert.equal(exported.frame.simulatedProfiles.sim0.length>1,true);
  console.log('PASS: exact toolbar, cascading HKL labels/highlight/clear/export, multi-phase live editor, debounce/invalid retention, close/reopen persistence, phase-local resets/removal, and narrow layout.');
  console.log('Visual capture: '+artifacts);win.destroy();app.quit();

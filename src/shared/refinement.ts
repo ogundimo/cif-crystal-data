@@ -7,7 +7,7 @@ export const XRAY_WAVELENGTHS = [
   { symbol: 'Co', wavelength: 1.7902 }, { symbol: 'Ag', wavelength: 0.5609 }
 ] as const;
 export interface ExperimentalPattern {
-  id: string; fileName: string; folder: string;
+  id: string; fileName: string; folder: string; sourcePath?: string;
   points: { twoTheta: number; intensity: number }[];
 }
 export interface RefinementSettings {
@@ -37,7 +37,7 @@ export interface RefinementRequest {
 export interface RefinementFrame {
   simulatedProfiles?: Record<string, number[][]>;
   experimentalProfile?: number[][];
-  rp?: number | null; gof?: number | null;
+  rp?: number | null; rexp?: number | null; gof?: number | null;
   profile: number[][]; range: [number, number]; rwp: number | null; ticks: Record<string, number[]>;
 }
 export interface RefinementMetric { iteration: number; rp: number | null; rwp: number | null; gof: number | null; }

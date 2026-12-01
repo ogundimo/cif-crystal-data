@@ -51,7 +51,9 @@ const gridRows: EntryRow[] = Array.from({ length: 10_000 }, (_, index) => ({
 window.cifApi = {
   setRietxDispersion: async () => ({ok:true}),
   startRietxGui: async () => ({url:'',folder:''}),
-  openRietxWorkFolder: async () => undefined,
+  reopenRietxGui: async () => ({error:{message:'No saved test session.',details:''}}),
+  onRietxGuiExit: () => () => undefined,
+  rietxFileAction: async () => null,
   rietxGuiPlot: async () => {throw new Error('No GUI session');},
   openRefinementWindow: async () => undefined,
   importRefinementCheckpoint: async () => null,
@@ -139,10 +141,13 @@ if(new URLSearchParams(location.search).has('hkl-virtual')){
 
 function UiTestApp() {
   const [selectedId, setSelectedId] = React.useState<number | null>(gridRows[0].id);
+  const [structureEditing, setStructureEditing] = React.useState(false);
 
   return (
     <div className="flex h-screen flex-col">
     <ResultsWorkspace
+      structureEditing={structureEditing}
+      onStructureEditingChange={setStructureEditing}
       rows={gridRows}
       selectedId={selectedId}
       onSelect={(entry) => setSelectedId(entry.id)}

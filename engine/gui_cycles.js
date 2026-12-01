@@ -41,7 +41,7 @@
     const suffix = cell ? ({ alpha: 'α', beta: 'β', gamma: 'γ' }[cell[1]] || cell[1]) : match[2];
     return `${phase} · ${suffix}`;
   }
-  let panel, select, scroller, message, filter, beforeButton, afterButton;
+  let panel, select, scroller, message, warning, filter, beforeButton, afterButton;
   let payload, selected = '', signature = '', pending = false, backgroundOpen = false;
   const columnCount = width => Math.max(1, Math.min(3, Math.floor((width + 24) / 444)));
   try { selected = sessionStorage.getItem('desktop-selected-cycle') || ''; } catch { /* Storage is optional. */ }
@@ -53,6 +53,8 @@
   }
   function render() {
     if (!payload) return;
+    const warningText = payload.warning || '';
+    if (warning.textContent !== warningText) warning.textContent = warningText;
     const cycles = payload.cycles;
     const cycle = selected ? cycles.find(c => String(c.id) === selected) : cycles.at(-1);
     const phaseNames = cycle?.phase_names || payload.phase_names || [];
@@ -180,6 +182,9 @@
     beforeButton.title = afterButton.title = 'Restore this parameter state. Run refinement again to calculate a new fit. Later cycles are retained.';
     toolbar.append(beforeButton, afterButton);
     message = element('span', 'Loading parameters…', 'desktop-cycle-status'); toolbar.appendChild(message);
+    warning = element('span', '', 'desktop-cycle-status');
+    warning.setAttribute('role', 'status');
+    toolbar.appendChild(warning);
     scroller = element('div', null, 'desktop-parameter-scroll');
     panel.append(toolbar, scroller); section.prepend(panel);
     let previousColumns;

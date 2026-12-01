@@ -1,0 +1,86 @@
+{
+  "format_version": "1.3",
+  "package_version": "1.4.0",
+  "created_utc": "2026-11-09T20:28:52Z",
+  "updated_utc": "2026-11-09T20:28:58Z",
+  "patterns": [
+    {
+      "filename": "experimental.xy",
+      "sha256": "85f994fcf1cb908cdae6e46db81f491a54aef45e3acdf9bd0382e8381290f1b7",
+      "fingerprint": "3e18fd57ab7e9672e012c976c5d6fbb0",
+      "reader": "xy",
+      "options": {},
+      "n_points": 3251,
+      "two_theta_range": [
+        15.0,
+        80.0
+      ],
+      "has_sigma": false
+    }
+  ],
+  "plan": null,
+  "mode": "rietveld",
+  "two_theta_limits": [
+    15.0,
+    80.0
+  ],
+  "excluded_regions": [],
+  "indexing": {
+    "search": {
+      "systems": null,
+      "centrings": null,
+      "min_d_axis": 2.0,
+      "max_d_axis": 25.0,
+      "min_volume": 15.0,
+      "max_volume": null,
+      "n_unindexed": 2,
+      "n_search_lines": 20,
+      "k_sigma": 3.0,
+      "shift_allowance_deg": 0.0,
+      "shift_template": null,
+      "budget_seconds": 30.0,
+      "total_budget_seconds": null,
+      "preset": null,
+      "max_candidates": 12,
+      "seed": 0,
+      "prior_cells": null,
+      "prior_spacegroups": null
+    },
+    "engines": null,
+    "validate_candidates": true,
+    "check_top": null
+  },
+  "history_file": "history.jsonl",
+  "ui": {
+    "xraySuiteDispersion": {
+      "current": {
+        "mode": "rietveld",
+        "policy": {
+          "mode": "table",
+          "overrides": []
+        },
+        "wavelengthsAngstrom": [
+          1.5406
+        ],
+        "issues": [],
+        "warnings": [],
+        "runtime": "rietx 1.4.0"
+      },
+      "history": [
+        {
+          "mode": "rietveld",
+          "policy": {
+            "mode": "table",
+            "overrides": []
+          },
+          "wavelengthsAngstrom": [
+            1.5406
+          ],
+          "issues": [],
+          "warnings": [],
+          "runtime": "rietx 1.4.0"
+        }
+      ]
+    }
+  }
+}

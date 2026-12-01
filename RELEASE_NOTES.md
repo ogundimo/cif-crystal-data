@@ -1,47 +1,44 @@
-# CIF Crystal Data 1.1.0 — Windows release
+# X-ray Suite 4.0.0
 
-## Current features
+X-ray Suite 4.0.0 includes local CIF search, simulated and experimental PXRD
+overlays, Quick Match and Auto Match, reflection navigation, and an integrated
+structure editor with live JSmol. RietX 1.4.0 provides Rietveld, Le Bail and
+Pawley refinement.
 
-- Compact desktop theme with grouped toolbar actions, explanatory tooltips, and distinct empty states.
-- Incremental local CIF import and refresh, including separate structures from multi-block files.
-- Quick Search with element groups, exclusions, live restraint counts, space groups, references, and cell lengths in ångströms.
-- Paged, virtualized results with sorting and keyboard row selection.
-- Resizable information, crystal-viewer, and diffraction panes. Arrow keys resize focused dividers; Enter or double-click resets them.
-- Panel sizes and results-column widths are remembered locally. Saved panel sizes are clamped to the available window space.
-- Compound metadata, atomic sites, authors, and source-aware publication links.
-- Local JSmol viewer with representations, cell blocks, axis controls, labels, and radius-based coordination polyhedra.
-- Simulated PXRD with wavelength and peak-broadening controls, undistorted responsive labels, reflection hover information, and `.xy` export.
-- About dialog with contributor credits, keyboard focus containment, Escape to close, and focus restoration.
+## Windows
 
-## Data compatibility
+Run the x64 setup wizard and choose a destination. The wizard offers a desktop
+shortcut, creates a Start Menu shortcut, and installs an uninstaller. The
+installer retains the existing application identity so supported upgrades use
+the same local application data. Keep a backup of your source CIFs and
+refinement projects when upgrading.
 
-The current database schema is version 8. Existing databases are migrated transactionally,
-with a pre-migration backup beside the active database. Original CIF files are not rewritten.
-The finishing pass changes layout and accessibility only; scientific calculation routines
-retain their existing implementation.
+The manual and the NaCl tutorial are available under the installation folder
+in `resources/docs`. **Manual** opens the 42-page PDF offline. Copy
+`resources/docs/manual-example` to a writable folder before starting the
+tutorial.
 
-## Verification — September 10, 2026
+## macOS
 
-- 176 unit tests across 20 files pass.
-- Complete renderer UI suite passes, including 1100×650, 1200×800, 900×800, and 125% zoom.
-  Viewport checks now size the renderer explicitly and verify that scrolled controls remain
-  reachable instead of treating intentional scroll content as an overflow defect.
-- Keyboard selection, all three dividers, About focus/Escape handling, and preference restoration after reload pass.
-- Production worker tests cover progress, migration/backup, multi-block imports, and failure isolation.
-- Live JSmol regression checks pass for model loading, representations, supercells, polyhedra, labels, axes, and resizing.
-- Fresh Windows NSIS installer and portable artifacts were built.
-- The packaged executable imported the local 138-file corpus as 167 structures without failures,
-  searched it, rendered compound details/PXRD, exported matching CIF content, and reopened the
-  persisted database. This used a temporary profile, leaving the working database untouched.
+Use an architecture-specific DMG and drag **X-ray Suite** to **Applications**.
+The manual and tutorial are under `Contents/Resources/docs` inside the app.
+Use **Show Package Contents** to locate and copy the tutorial. See the
+[native macOS build instructions](docs/macos-build.md) for signing, checksums
+and build verification.
 
-## Distribution notes
+## Offline NaCl tutorial
 
-Windows artifacts are unsigned. Building an installer is not a clean-machine installation
-or uninstallation test; that remains a separate distribution check. The packaged smoke test
-uses an inspector harness solely to isolate its profile and automate file dialogs. Scientific
-processing and database operations use the packaged application code.
+Import `manual-example/data/import` and use `data/NaCl-synthetic.xy` for the
+worked example. The scan is synthetic. The companion folder includes the
+original published COD 9008678 CIF, the app-ready CIF, a generator, the final
+SVG, a completed `.rex` project and its listing.
 
-The unpacked packaged executable passed the smoke test. The portable wrapper was built,
-but its inspector-based automation timed out; portable-launcher verification remains open.
-Hidden-window screenshot capture was unavailable, so packaged verification used DOM and
-workflow assertions rather than a screenshot review.
+The shipped `.rex` is a standalone copy of the demonstrated fit. It preserves
+the native history and saved fits. Its machine-specific project registration
+and transient run files were excluded. Use **Work Folder → Open Existing RietX
+Project…** to open the copied project. Read its bundled listing directly.
+Run Chapter 11 from the copied XY to create a new managed project and listing.
+
+The application initializes an empty local CIF database on first launch.
+Import your CIF directory to populate it. The database belongs to the user
+profile and refinement outputs belong beside the selected scan.

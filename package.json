@@ -58,6 +58,11 @@
         "to": "docs/X-ray Suite User Manual.pdf"
       },
       {
+        "from": "docs/manual-example",
+        "to": "docs/manual-example",
+        "filter": ["**/*", "!**/*.log", "!**/__pycache__/**"]
+      },
+      {
         "from": "engine",
         "to": "engine",
         "filter": [
@@ -65,6 +70,8 @@
           "gui_bridge.py",
           "refinement_cif.py",
           "refinement_dispersion.py",
+          "refinement_outputs.py",
+          "refinement_archive.py",
           "rietx_compat.py",
           "gui_live.py",
           "gui_plot.js",
@@ -92,10 +99,16 @@
     ],
     "win": {
       "icon": "build/icon.ico",
-      "target": [
-        "nsis",
-        "portable"
-      ]
+      "target": [{ "target": "nsis", "arch": ["x64"] }]
+    },
+    "nsis": {
+      "artifactName": "X-ray-Suite-Setup-${version}-${arch}.exe",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false,
+      "include": "build/installer.nsh"
     },
     "directories": {
       "output": "release"

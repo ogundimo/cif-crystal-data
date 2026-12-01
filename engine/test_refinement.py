@@ -143,9 +143,39 @@ class EngineTests(unittest.TestCase):
         self.assertLess(result['rwp'],.1)
 
 if __name__=='__main__':
-    if len(sys.argv)>1 and sys.argv[1]=='--fixture':
+    if len(sys.argv)>1 and sys.argv[1]=='--multiphase-fixture':
+        # The same non-edge two-cell NaCl fixture used by the multiphase GUI
+        # probe, generated with the bundled runtime in a disposable directory.
+        with tempfile.TemporaryDirectory(prefix='rietx-multiphase-fixture-') as folder:
+            texts = [cif, cif.replace('5.64', '4.2')]
+            phases = []
+            for i, (text, scale) in enumerate(zip(texts, (.01, .006))):
+                path = Path(folder) / f'phase-{i}.cif'
+                path.write_text(text, encoding='utf-8')
+                phase = rx.Structure.from_cif(str(path)).phases[0]
+                phase.name = f'NaCl {i + 1}'
+                phase.scale.value = scale
+                phases.append(phase)
+            instrument = rx.Instrument.debye_scherrer(1.5406, polarization=.5)
+            instrument.profile.w.value = .02
+            instrument.background.coefficients[0].value = 20
+            x = np.arange(10, 70, .05)
+            y = rx.Refinement(rx.Structure(phases=phases), instrument).predict(x)
+            Path(sys.argv[2]).write_text(json.dumps({
+                'phases': [{'text': text} for text in texts],
+                'points': np.column_stack((x, y)).tolist(),
+            }), encoding='utf-8')
+    elif len(sys.argv)>1 and sys.argv[1]=='--fixture':
+        import gemmi
+        # The database's simulation eligibility needs explicit symmetry ops.
+        operations = gemmi.find_spacegroup_by_number(225).operations()
+        symmetry = "\nloop_\n_space_group_symop_operation_xyz\n" + "\n".join(
+            f"'{operation.triplet()}'" for operation in operations)
         EngineTests.setUpClass()
-        Path(sys.argv[2]).write_text(json.dumps(dict(cifText=cif,points=EngineTests.points)),encoding='utf-8')
-        EngineTests.tearDownClass()
+        try:
+            Path(sys.argv[2]).write_text(json.dumps(dict(cifText=cif + symmetry + "\n",
+                points=EngineTests.points)), encoding='utf-8')
+        finally:
+            EngineTests.tearDownClass()
     else:
         unittest.main(verbosity=2)

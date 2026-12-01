@@ -231,8 +231,10 @@ export interface CifApi {
   savePlotExport: (design: import('./plot').PlotDesign, view: import('./plot').PlotView) => Promise<string | null>;
   openManual: () => Promise<void>;
   startRietxGui: (input: {entryIds:number[]; experimentalId:string; method:RefinementMethod; wavelength:number; dispersion?:import('./dispersion').DispersionPolicy}) => Promise<import('./refinementPreparation').RietxGuiStartupResult>;
+  reopenRietxGui: () => Promise<import('./refinementPreparation').RietxGuiStartupResult>;
+  onRietxGuiExit: (listener: (exit: import('./refinementPreparation').RietxGuiExit) => void) => () => void;
   setRietxDispersion: (policy?:import('./dispersion').DispersionPolicy) => Promise<import('./dispersion').DispersionUpdateResult>;
-  openRietxWorkFolder: () => Promise<void>;
+  rietxFileAction: (action: 'data-folder'|'project-folder'|'choose-data'|'export-listing'|'open-listing') => Promise<{name?:string;bytes?:Uint8Array;dataFolder?:string;listing?:string}|null>;
   rietxGuiPlot: () => Promise<import('./plot').PlotSnapshot>;
   openRefinementWindow: (entryId: number, method: RefinementMethod, experimentalId?: string, wavelength?: number, entryIds?: number[]) => Promise<void>;
   importRefinementCheckpoint: () => Promise<ImportedCheckpoint | null>;

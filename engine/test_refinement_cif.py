@@ -82,7 +82,7 @@ class PreflightTests(unittest.TestCase):
         def prepare(folder,phases):return real_prepare(folder,phases,validate)
         def read(*args,**kwargs):
             self.assertEqual(visited,['phase-1.cif','phase-2.cif']);return real_read(*args,**kwargs)
-        with patch.object(sys,'argv',['gui_bridge.py',str(path)]),patch.object(gui_bridge,'prepare_phase_files',prepare),patch.object(gui_bridge.rx.Structure,'from_cif',side_effect=read) as reader,patch.object(gui_bridge.Project,'create') as project,patch.object(gui_bridge,'GuiSession'),patch.object(gui_bridge,'install'),patch.object(gui_bridge,'serve') as serve:
+        with patch.object(sys,'argv',['gui_bridge.py',str(path)]),patch.object(gui_bridge,'prepare_phase_files',prepare),patch.object(gui_bridge.rx.Structure,'from_cif',side_effect=read) as reader,patch.object(gui_bridge.Project,'create') as project,patch.object(gui_bridge,'DesktopSession'),patch.object(gui_bridge,'install'),patch.object(gui_bridge,'serve') as serve:
             gui_bridge.main()
             self.assertEqual(reader.call_count,2);project.assert_called_once();serve.assert_called_once()
             self.assertEqual(project.call_args.kwargs['mode'],'rietveld')

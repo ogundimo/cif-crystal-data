@@ -1,4 +1,4 @@
-import { braggStripLayout,selectedHklLabel,visibleHklLabels,formatHkl,HKL_HIGHLIGHT_COLOR,BRAGG_STRIP_HEIGHT,BRAGG_PROFILE_GAP,HKL_LABEL_FONT_SIZE,type BraggStripSnapshot } from './bragg';
+import { braggStripLayout,selectedHklLabel,visibleHklLabels,formatHkl,HKL_HIGHLIGHT_COLOR,BRAGG_STRIP_HEIGHT,BRAGG_PROFILE_GAP,HKL_LABEL_FONT_SIZE,type BraggStripSnapshot,type BraggPhaseSnapshot } from './bragg';
 import { formulaPhaseNames } from './formulaPhaseNames';
 import { renderLabelText,validLabelFormatting,type LabelScript } from './labelFormatting';
 import type { RefinementFrame } from './refinement';
@@ -9,8 +9,9 @@ export type PlotFormat = 'png' | 'jpg' | 'tiff' | 'svg' | 'pdf' | 'csv';
 export interface CurveStyle { label?: string; labelScripts?:LabelScript[]; color: string; mode: 'line' | 'scatter' | 'ticks'; width: number; size: number; legend: boolean; visible: boolean; }
 export const PLOT_FONTS = ['Arial','Aptos','Calibri','Cambria','Segoe UI','Tahoma','Verdana','Georgia','Times New Roman'] as const;
 export interface PlotDesign {
-  /** Selected calculated phase only; independent of curve intensity axes. */
+  /** Legacy single-strip export. */
   bragg?: BraggStripSnapshot;
+  braggPhases?: BraggPhaseSnapshot[];
   reflectionPhases?: {key:string; name:string}[];
   simulatedCurves?: { key: string; label: string }[];
   simulatedPattern?: boolean;
@@ -37,7 +38,7 @@ export function zoomPlotX(view:PlotView,bounds:[number,number],factor:number,anc
   const at=view.x[0]+anchor*(view.x[1]-view.x[0]);
   return {...view,x:clampPlotX([at-anchor*span,at+(1-anchor)*span],bounds)};
 }
-export interface PlotSnapshot { phaseColors?:Record<string,string>; frame: RefinementFrame; design: PlotDesign; view: PlotView; chemicalFormula?: string; refinementMethod?: string; }
+export interface PlotSnapshot { phaseColors?:Record<string,string>; frame: RefinementFrame; design: PlotDesign; view: PlotView; chemicalFormula?: string; refinementMethod?: string; outputFolder?:string; }
 export const CURVE_LABELS: Record<CurveKey,string> = { observed:'Observed', calculated:'Calculated', background:'Background', difference:'Difference', reflections:'Reflections' };
 export function defaultPlotDesign(): PlotDesign {
   const style = (color:string, mode:CurveStyle['mode']='line'):CurveStyle => ({color,mode,width:1.5,size:2.7,legend:true,visible:true});
@@ -50,10 +51,15 @@ export function fullPlotView(frame:RefinementFrame):PlotView {
   for(const r of frame.profile){lo=Math.min(lo,r[1],r[2],r[3]);hi=Math.max(hi,r[1],r[2],r[3]);residual=Math.max(residual,Math.abs(r[4]));}
   return {x:[...frame.range],y:[lo,hi*1.03],difference:[-residual*1.05,residual*1.05]};
 }
+function visibleBraggRows(design:PlotDesign): (BraggStripSnapshot & {curveKey?:string})[] {
+  return design.braggPhases?.filter(row=>design.curves[row.curveKey]?.visible) ?? (design.bragg ? [design.bragg] : []);
+}
+const braggRowHeight = (count:number) => count > 1 ? 25 : BRAGG_STRIP_HEIGHT;
 export function plotLayout(design:PlotDesign) {
   const width=design.width*96,height=design.height*96;
   if(design.simulatedPattern){
-    const axisBottom=height-50,band=design.bragg?BRAGG_STRIP_HEIGHT+BRAGG_PROFILE_GAP:0;
+    const count=visibleBraggRows(design).length;
+    const axisBottom=height-50,band=count?count*braggRowHeight(count)+BRAGG_PROFILE_GAP:0;
     return {width,height,left:design.showYNumbers===false?Math.max(36,24+(design.axisFontSize??design.fontSize)):85,right:width-25,top:design.title?40:22,bottom:axisBottom-band,ticks:axisBottom,diffTop:axisBottom,diffBottom:axisBottom};
   }
   const released=design.compactDifference?Math.max(0,(height-50-height*.71)/2):0;
@@ -71,16 +77,25 @@ export function validatePlotSnapshot(input:unknown):PlotSnapshot {
   for(const range of [p.frame.range,p.view.x,p.view.y,p.view.difference])if(!Array.isArray(range)||range.length!==2||!range.every(v=>finite(v,-1e30,1e30))||range[0]>=range[1])throw new Error('Plot axis limits must increase.');
   if(!p.frame.ticks||Object.values(p.frame.ticks).some(t=>!Array.isArray(t)||t.length>200000||t.some(v=>!finite(v,-1e10,1e10))))throw new Error('Invalid reflection positions.');
   if([p.chemicalFormula,p.refinementMethod].some(v=>v!==undefined&&(typeof v!=='string'||v.length>500)))throw new Error('Invalid plot naming metadata.');
-  for(const value of [p.frame.rp,p.frame.gof])if(value!==undefined&&value!==null&&!finite(value,0,1e30))throw new Error('Invalid fit statistics.');
+  for(const value of [p.frame.rp,p.frame.rexp,p.frame.gof])if(value!==undefined&&value!==null&&!finite(value,0,1e30))throw new Error('Invalid fit statistics.');
   if(p.frame.experimentalProfile!==undefined&&(!Array.isArray(p.frame.experimentalProfile)||p.frame.experimentalProfile.length>200000||p.frame.experimentalProfile.some(r=>!Array.isArray(r)||r.length!==2||r.some(v=>!finite(v,-1e30,1e30)))))throw new Error('Invalid experimental overlay.');
   if(p.phaseColors&&Object.values(p.phaseColors).some(c=>typeof c!=='string'||!/^#[0-9a-f]{6}$/i.test(c)))throw new Error('Invalid phase colors.');
   const d=p.design;
-  if(d.bragg!==undefined){
-    const b=d.bragg;
+  const validateBragg = (b:BraggStripSnapshot) => {
     if(!d.simulatedPattern||!b||typeof b.phase!=='string'||b.phase.length>500||!/^#[0-9a-f]{6}$/i.test(b.color)||
       !Array.isArray(b.reflections)||b.reflections.length>200000||b.reflections.some(r=>!r||typeof r.hkl!=='string'||r.hkl.length>80||!finite(r.twoTheta,-1e10,1e10)||!finite(r.intensity,0,1e30)||(r.d!==null&&!finite(r.d,0,1e30)))||
       (b.labelHkls!==undefined&&(!Array.isArray(b.labelHkls)||b.labelHkls.length>200000||b.labelHkls.some(h=>typeof h!=='string'||h.length>80||!b.reflections.some(r=>r.hkl===h))))||
       (b.selection!==undefined&&(!b.reflections.some(r=>r.hkl===b.selection!.hkl&&r.twoTheta===b.selection!.twoTheta)||![b.selection.peakTwoTheta,b.selection.peakIntensity,b.selection.yOffset].every(v=>finite(v,-1e30,1e30)))))throw new Error('Invalid Bragg strip.');
+  }
+  if(d.bragg!==undefined)validateBragg(d.bragg);
+  if(d.braggPhases!==undefined){
+    if(!Array.isArray(d.braggPhases)||d.braggPhases.length>6||!Array.isArray(d.simulatedCurves))throw new Error('Invalid Bragg phases.');
+    const keys=new Set<string>();
+    for(const row of d.braggPhases){
+      if(!row||!/^sim[0-5]$/.test(row.curveKey)||keys.has(row.curveKey)||!d.simulatedCurves.some(curve=>curve?.key===row.curveKey))throw new Error('Invalid Bragg phase curve.');
+      keys.add(row.curveKey);
+      validateBragg(row);
+    }
   }
   if(d.reflectionPhases!==undefined){
     if(!Array.isArray(d.reflectionPhases)||d.reflectionPhases.length>20||new Set(d.reflectionPhases.map(p=>p.key)).size!==d.reflectionPhases.length||d.reflectionPhases.some(phase=>!/^reflection[0-9]+$/.test(phase.key)||typeof phase.name!=='string'||!Object.hasOwn(p.frame.ticks,phase.name)))throw new Error('Invalid reflection phases.');
@@ -139,7 +154,7 @@ export function legendBox(design:PlotDesign) {
   const height=keys.length*(font+7)+12;
   // Keep the label block inside the enclosing axes, including a clear inset.
   const inset=6;
-  return {x:Math.max(l.left+inset,Math.min(design.legend.x*l.width,l.right-width-inset)),y:Math.max(l.top+inset,Math.min(design.legend.y*l.height,(design.bragg?l.bottom:l.diffBottom)-height-inset)),width,height,keys};
+  return {x:Math.max(l.left+inset,Math.min(design.legend.x*l.width,l.right-width-inset)),y:Math.max(l.top+inset,Math.min(design.legend.y*l.height,(design.simulatedPattern?l.bottom:l.diffBottom)-height-inset)),width,height,keys};
 }
 export function renderPlotSvg({frame,design,view}:PlotSnapshot, preview=false):string {
   const l=plotLayout(design),font=design.fontSize;
@@ -175,10 +190,17 @@ export function renderPlotSvg({frame,design,view}:PlotSnapshot, preview=false):s
     if(preview&&s.mode==='line')svg+=`<path d="${pts.map((p,i)=>`${i?'L':'M'}${f(p[0])},${f(p[1])}`).join(' ')}" fill="none" stroke="transparent" stroke-width="8" pointer-events="stroke"/>`;
     svg+='</g>';
   }
-  if(design.simulatedPattern&&design.bragg){
-    const b=design.bragg,strip=braggStripLayout(l.diffBottom);
-    svg+=`<g data-role="pxrd-bragg-strip"><rect x="${l.left}" y="${strip.top}" width="${l.right-l.left}" height="${BRAGG_STRIP_HEIGHT}" fill="#f4f7f9"/>`;
-    svg+=text(l.left-5,strip.tickBottom,'Bragg','end',`font-size="9" fill="${b.color}"`);
+  const braggRows=design.simulatedPattern?visibleBraggRows(design):[];
+  const braggNames=formulaPhaseNames(braggRows.map(row=>row.phase));
+  const rowHeight=braggRowHeight(braggRows.length);
+  for(const [index,b] of braggRows.entries()){
+    const strip=braggStripLayout(l.bottom+BRAGG_PROFILE_GAP+(index+1)*rowHeight,rowHeight);
+    svg+=`<g data-role="pxrd-bragg-strip"${b.curveKey?` data-bragg-curve="${escape(b.curveKey)}"`:''}><rect x="${l.left}" y="${strip.top}" width="${l.right-l.left}" height="${rowHeight}" fill="#f4f7f9"/>`;
+    const name=b.curveKey?braggNames[index]:'Bragg';
+    const maxChars=Math.max(3,Math.floor((l.left-7)/4.5));
+    const shortName=name.length>2*maxChars?`Phase ${index+1}`:name;
+    const fit=shortName.length>maxChars?` textLength="${l.left-7}" lengthAdjust="spacingAndGlyphs"`:'';
+    svg+=`<g data-role="pxrd-bragg-phase-label"><title>${escape(name)}</title>${text(l.left-5,strip.tickBottom,shortName,'end',`font-size="9" fill="${b.color}"${fit}`)}</g>`;
     for(const reflection of b.reflections)if(reflection.twoTheta>=view.x[0]&&reflection.twoTheta<=view.x[1]){
       svg+=`<g data-role="pxrd-bragg-tick" data-hkl="${escape(reflection.hkl)}"><title>${escape(reflection.hkl)}; 2θ ${f(reflection.twoTheta)}°</title>${line(x(reflection.twoTheta),strip.tickTop,x(reflection.twoTheta),strip.tickBottom,b.color,1)}</g>`;
     }
@@ -218,11 +240,10 @@ export function renderPlotSvg({frame,design,view}:PlotSnapshot, preview=false):s
   if(legend.keys.length){svg+=`<g data-legend="true" font-family="${escape(design.legendFont??'Arial')}" font-size="${legendFont}" aria-label="Drag legend" style="cursor:move" transform="translate(${f(legend.x)} ${f(legend.y)})"><rect width="${legend.width}" height="${legend.height}" fill="none" pointer-events="all"/>`;legend.keys.forEach((key,i)=>{const s=design.curves[key],yy=legendFont+5+i*(legendFont+7);svg+=`<g data-curve-style="${escape(key)}">`;svg+=s.mode==='scatter'?symbol(s,15,yy-4):s.mode==='ticks'?line(15,yy-9,15,yy+1,s.color,s.width):line(5,yy-4,27,yy-4,s.color,s.width);svg+='</g>';svg+=`<text x="34" y="${f(yy)}" text-anchor="start" fill="${s.color}" data-curve-label="${escape(key)}">${renderLabelText(curveLabel(design,key),s.labelScripts,escape,design.reflectionPhases?.some(p=>p.key===key))}</text>`;});svg+='</g>';}
   if(design.showStatistics&&!design.simulatedPattern){
     const box=statisticsBox(design),size=design.statisticsFontSize??12;
-    let total=0,delta=0;for(const row of frame.profile){total+=Math.abs(row[1]);delta+=Math.abs(row[1]-row[2]);}
-    const rp=frame.rp??(total?100*delta/total:null);
-    const labels=[`Rp = ${rp?.toFixed(1)??'—'}%`,`Rwp = ${frame.rwp?.toFixed(1)??'—'}%`,`GoF = ${frame.gof?.toFixed(1)??'—'}`];
+    const format=(value:number|null|undefined,suffix='')=>value!=null&&Number.isFinite(value)?value.toFixed(1)+suffix:'—';
+    const labels=[`Rwp = ${format(frame.rwp,'%')}`,`Rp = ${format(frame.rp,'%')}`,`Rexp = ${format(frame.rexp,'%')}`,`GoF = ${format(frame.gof)}`];
     svg+=`<g data-statistics="true" style="cursor:move" font-family="${escape(design.statisticsFont??'Arial')}" font-size="${size}" transform="translate(${f(box.x)} ${f(box.y)})"><rect width="${box.width}" height="${box.height}" fill="none" pointer-events="all"/>`;
-    labels.forEach((label,i)=>{svg+=text(5,size+5+i*(size+7),label,'start').replace(/^(.+?>)R(wp|p) = /,'$1R<tspan baseline-shift="sub" font-size="75%">$2</tspan> = ');});svg+='</g>';
+    labels.forEach((label,i)=>{svg+=text(5,size+5+i*(size+7),label,'start').replace(/^(.+?>)R(wp|p|exp) = /,'$1R<tspan baseline-shift="sub" font-size="75%">$2</tspan> = ');});svg+='</g>';
   }
   if(preview&&!design.simulatedPattern&&!design.showStatistics){
     const box=statisticsBox(design);
@@ -290,7 +311,7 @@ export function phaseReflectionDesign(design:PlotDesign,names:string[],colors:Re
  return {...design,curves,reflectionPhases};
 }
 export function statisticsBox(design:PlotDesign) {
- const l=plotLayout(design),size=design.statisticsFontSize??12,width=Math.min(l.width-10,size*9+10),height=3*(size+7)+10;
+ const l=plotLayout(design),size=design.statisticsFontSize??12,width=Math.min(l.width-10,size*9+10),height=4*(size+7)+10;
  const legend=legendBox(design);
  const position=design.statisticsPosition??{x:(legend.x+34-5)/l.width,y:(legend.y+legend.height+6)/l.height};
  return {x:Math.max(0,Math.min(position.x*l.width,l.width-width-5)),y:Math.max(0,Math.min(position.y*l.height,l.height-height-5)),width,height};

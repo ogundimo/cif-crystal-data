@@ -136,12 +136,146 @@
     protocol.__fitRange = { button, editor, inputs };
     configureFitRange(protocol);
   }
+  let initializedTab = false;
+  function installTabNavigation() {
+    const nav = document.querySelector('nav.tabs');
+    if (!nav || nav.hasAttribute('data-desktop-tab-navigation')) return;
+    const primary = ['Model', 'Plan', 'Parameters', 'History', 'Report'];
+    const advanced = ['Peaks', 'Text', 'Series', 'Build'];
+    const native = new Map([...nav.querySelectorAll(':scope > button.tab')].map(button => [button.textContent.trim(), button]));
+    if (![...primary, ...advanced].every(label => native.has(label))) return;
+
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'tab';
+    trigger.textContent = 'Advanced ▾';
+    trigger.dataset.desktopAdvanced = '';
+    trigger.setAttribute('aria-haspopup', 'menu');
+    trigger.setAttribute('aria-expanded', 'false');
+    const menu = document.createElement('div');
+    menu.id = 'desktop-advanced-views';
+    menu.className = 'desktop-advanced-menu';
+    menu.setAttribute('popover', 'auto');
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-label', 'Advanced views');
+    trigger.setAttribute('aria-controls', menu.id);
+
+    function closeMenu() {
+      menu.hidePopover();
+      trigger.focus();
+    }
+    function viewButton(label, inMenu = false) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'tab';
+      button.textContent = label;
+      button.dataset.desktopView = label;
+      if (inMenu) {
+        button.setAttribute('role', 'menuitemradio');
+        button.tabIndex = -1;
+      }
+      button.addEventListener('click', () => {
+        native.get(label).click();
+        if (inMenu) closeMenu();
+      });
+      return button;
+    }
+    const tabs = primary.map(label => viewButton(label));
+    const items = advanced.map(label => viewButton(label, true));
+    menu.append(...items);
+    const syncSelection = () => {
+      for (const button of [...tabs, ...items]) {
+        const selected = native.get(button.dataset.desktopView).classList.contains('on');
+        button.classList.toggle('on', selected);
+        if (menu.contains(button)) button.setAttribute('aria-checked', String(selected));
+        else if (selected) button.setAttribute('aria-current', 'page');
+        else button.removeAttribute('aria-current');
+      }
+      const selected = items.find(button => button.classList.contains('on'));
+      trigger.classList.toggle('on', !!selected);
+      trigger.title = selected ? `Advanced — ${selected.textContent}` : 'Advanced views';
+      trigger.setAttribute('aria-label', selected ? `Advanced, ${selected.textContent} active` : 'Advanced');
+    };
+    function openMenu(last = false) {
+      if (!menu.matches(':popover-open')) menu.showPopover({source:trigger});
+      const bounds = trigger.getBoundingClientRect();
+      menu.style.left = `${Math.max(4, Math.min(bounds.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 4))}px`;
+      const below = bounds.bottom + 4;
+      const top = below + menu.offsetHeight <= innerHeight - 4 ? below : Math.max(4, bounds.top - menu.offsetHeight - 4);
+      menu.style.top = `${top}px`;
+      (items.find(button => button.classList.contains('on')) ?? items[last ? items.length-1 : 0]).focus();
+    }
+    trigger.onclick = () => menu.matches(':popover-open') ? closeMenu() : openMenu();
+    trigger.onkeydown = event => {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      event.preventDefault();
+      openMenu(event.key === 'ArrowUp');
+    };
+    menu.addEventListener('toggle', () => trigger.setAttribute('aria-expanded', String(menu.matches(':popover-open'))));
+    menu.onkeydown = event => {
+      if (event.key === 'Tab' || event.key === 'Escape') {
+        if (event.key === 'Escape') event.preventDefault();
+        event.stopPropagation();
+        closeMenu();
+        return;
+      }
+      const index = items.indexOf(document.activeElement);
+      let next;
+      if (event.key === 'Home') next = 0;
+      if (event.key === 'End') next = items.length - 1;
+      if (event.key === 'ArrowDown') next = (index + 1) % items.length;
+      if (event.key === 'ArrowUp') next = (index + items.length - 1) % items.length;
+      if (next === undefined) return;
+      event.preventDefault();
+      items[next].focus();
+    };
+
+    // Leave the framework-owned buttons and their IDs in place. Guide links
+    // update the same native selection, which remains the source of truth.
+    const observer = new MutationObserver(syncSelection);
+    for (const button of native.values()) {
+      button.dataset.desktopTabSource = '';
+      observer.observe(button, {attributes:true, attributeFilter:['class']});
+    }
+    nav.dataset.desktopTabNavigation = '';
+    nav.setAttribute('aria-label', 'Refinement views');
+    nav.append(...tabs, trigger, menu);
+    if (!initializedTab) {
+      initializedTab = true;
+      // RietX 1.4.0 starts on Parameters and has no saved tab preference.
+      if (native.get('Parameters').classList.contains('on')) native.get('Model').click();
+    }
+    syncSelection();
+  }
   function installToolbar() {
+    const headerSelector = 'header:has(.controls):has(> .title)';
+    let dispersionStatus;
+    const updateDispersionIndicator = header => {
+      if (!header || !dispersionStatus) return;
+      let indicator = header.querySelector('[data-desktop-dispersion]');
+      if (!indicator) {
+        indicator = document.createElement('button');
+        indicator.type = 'button';
+        indicator.textContent = '!';
+        indicator.dataset.desktopDispersion = '';
+        indicator.setAttribute('aria-haspopup', 'dialog');
+        indicator.onclick = () => {
+          const {left,bottom} = indicator.getBoundingClientRect();
+          window.parent.postMessage({type:'cif-open-dispersion',left,bottom}, '*');
+        };
+        header.querySelector(':scope > .title').after(indicator);
+      }
+      const label = dispersionStatus.label + (dispersionStatus.warning ? ' · Warning details available' : '');
+      indicator.title = label;
+      indicator.setAttribute('aria-label', label);
+      indicator.toggleAttribute('data-dispersion-warning', dispersionStatus.warning);
+    };
     const send = (button, type) => {
       button.disabled = true;
       window.parent.postMessage({ type }, '*');
     };
     const refresh = () => {
+      installTabNavigation();
       colorPhaseLabels();
       const plot = document.querySelector('[aria-label="diffraction pattern"]');
       const section = plot?.parentElement;
@@ -240,9 +374,14 @@
           section.__desktopResize.observe(section);
         }
       }
-      const header = document.querySelector('header:has(.controls):has(.title)');
+      const header = document.querySelector(headerSelector);
       if (!header) return;
+      updateDispersionIndicator(header);
       const controls = header.querySelector('.controls');
+      if (!controls.querySelector('[data-desktop-run]')) {
+        const run = [...controls.querySelectorAll(':scope > button')].find(button => button.textContent.trim() === 'Run');
+        if (run) run.dataset.desktopRun = '';
+      }
       if (!controls.querySelector('[data-desktop-export]')) {
         const button = document.createElement('button');
         button.textContent = 'Export Plot'; button.className = 'ghost';
@@ -261,14 +400,107 @@
         const button = document.createElement('button');
         button.textContent = 'Work Folder'; button.className = 'ghost';
         button.dataset.desktopFolder = '';
-        button.onclick = () => send(button, 'cif-work-folder');
-        project.prepend(button);
+        const menu = document.createElement('div');
+        menu.id = 'desktop-work-folder-menu';
+        menu.setAttribute('popover', 'auto');
+        menu.setAttribute('role', 'group');
+        menu.setAttribute('aria-label', 'Work Folder actions');
+        button.setAttribute('aria-controls', menu.id);
+        button.setAttribute('aria-expanded', 'false');
+        menu.addEventListener('toggle', () => button.setAttribute('aria-expanded', String(menu.matches(':popover-open'))));
+        const folder = document.createElement('button');
+        folder.textContent = 'Open Work Folder';
+        folder.dataset.desktopOpenDataFolder = '';
+        const openProject = document.createElement('button');
+        openProject.textContent = 'Open Existing RietX Project…';
+        openProject.dataset.desktopOpenProject = '';
+        folder.onclick = () => {
+          menu.hidePopover();
+          button.focus();
+          send(folder, 'cif-work-folder');
+        };
+        openProject.onclick = () => {
+          menu.hidePopover();
+          button.focus();
+          header.querySelector('[data-desktop-native-open]')?.click();
+        };
+        menu.append(folder, openProject);
+        button.onclick = () => {
+          if (menu.matches(':popover-open')) { menu.hidePopover(); return; }
+          const bounds = button.getBoundingClientRect();
+          menu.showPopover();
+          menu.style.left = `${Math.max(4, Math.min(bounds.left, innerWidth - menu.offsetWidth - 4))}px`;
+          menu.style.top = `${bounds.bottom + 4}px`;
+          folder.focus();
+        };
+        project.prepend(button, menu);
+      }
+      if (project?.querySelector('[data-desktop-folder]')) {
+        // Keep the pinned RietX control mounted so its native picker handler stays intact.
+        const nativeOpen = [...controls.querySelectorAll(':scope > button')].find(button => button.textContent.trim() === 'Open…');
+        if (nativeOpen) nativeOpen.dataset.desktopNativeOpen = '';
+      }
+      if (project && !controls.querySelector('[data-desktop-open-listing]')) {
+        const open = document.createElement('button');
+        open.textContent = 'Open Listing'; open.className = 'ghost';
+        open.dataset.desktopOpenListing = '';
+        open.onclick = () => send(open, 'cif-open-listing');
+        controls.querySelector('[data-desktop-export]').after(open);
+      }
+      const native = controls.previousElementSibling;
+      if (native?.tagName === 'DIV' && (native.classList.contains('stats') || !native.classList.length)) {
+        native.dataset.nativeFitStatistics = '';
+        if (!native.querySelector('[data-desktop-statistics]')) {
+          const factors = document.createElement('span');
+          factors.dataset.desktopStatistics = '';
+          factors.setAttribute('aria-label', 'Refinement statistics');
+          native.prepend(factors);
+        }
+      }
+      const pattern = document.querySelector('.wizard .steps li:first-child input[type="file"]');
+      if (pattern && !pattern.dataset.desktopDataPicker) {
+        pattern.dataset.desktopDataPicker = 'true';
+        pattern.addEventListener('click', event => {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          window.parent.postMessage({type:'cif-choose-data'}, '*');
+        }, true);
       }
     };
     new MutationObserver(refresh).observe(document.body, { childList: true, subtree: true, characterData: true });
     window.addEventListener('message', event => {
-      if (event.source !== window.parent || event.data?.type !== 'cif-toolbar-ready') return;
-      document.querySelectorAll('[data-desktop-export],[data-desktop-folder]').forEach(button => { button.disabled = false; });
+      if (event.source !== window.parent) return;
+      if (event.data?.type === 'cif-toolbar-ready') {
+        document.querySelectorAll('[data-desktop-export],[data-desktop-open-data-folder],[data-desktop-open-listing]').forEach(button => { button.disabled = false; });
+      } else if (event.data?.type === 'cif-dispersion-status' && typeof event.data.label === 'string') {
+        dispersionStatus = {label:event.data.label,warning:event.data.warning===true};
+        updateDispersionIndicator(document.querySelector(headerSelector));
+      } else if (event.data?.type === 'cif-focus-dispersion') {
+        document.querySelector('[data-desktop-dispersion]')?.focus();
+      } else if (event.data?.type === 'cif-data-selected') {
+        const input = document.querySelector('[data-desktop-data-picker]');
+        const {name,bytes,dataFolder} = event.data.value;
+        if (!input?.isConnected || !(bytes instanceof Uint8Array)) return;
+        const files = new DataTransfer();
+        files.items.add(new File([bytes], name));
+        input.files = files.files;
+        input.dispatchEvent(new Event('change', {bubbles:true}));
+        const path = input.closest('.wizard')?.querySelector('input[placeholder="/path/to/my_sample.rex"]');
+        const label = path?.closest('label');
+        if (path && label) {
+          path.value = 'managed-output.rex';
+          path.dispatchEvent(new Event('input', {bubbles:true}));
+          label.hidden = true;
+          label.style.display = 'none';
+          let note = label.parentElement.querySelector('[data-desktop-output-default]');
+          if (!note) {
+            note = document.createElement('p');
+            note.dataset.desktopOutputDefault = '';
+            label.after(note);
+          }
+          note.textContent = `A new project will be created in the method folder in ${dataFolder}.`;
+        }
+      }
     });
     refresh();
   }
@@ -277,6 +509,52 @@
   const plots = new Set();
   const plotFont = 'Segoe UI, -apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif';
   let library, latest = null, running = false, revision = -1, finishedRun = null, runId = null;
+  let historicalKey = null, historicalCurves = null, contextAt = 0, shownWarning = '';
+  function outputNotice() {
+    let notice = document.querySelector('[data-desktop-output-notice]');
+    if (!notice) {
+      notice = document.createElement('p');
+      notice.dataset.desktopOutputNotice = '';
+      notice.setAttribute('role', 'status');
+      document.querySelector('header')?.after(notice);
+    }
+    return notice;
+  }
+  async function refreshContext() {
+    const response = await fetch('/api/desktop/context');
+    if (!response.ok) return;
+    const context = await response.json();
+    const factors = document.querySelector('[data-desktop-statistics]');
+    if (factors) {
+      const number = (key, suffix = '') => Number.isFinite(context.statistics[key])
+        ? context.statistics[key].toFixed(2) + suffix : '—';
+      const text = `Rwp ${number('rwp', '%')} | Rp ${number('rp', '%')} | Rexp ${number('rexp', '%')} | GoF ${number('gof')}`;
+      if (factors.textContent !== text) factors.textContent = text;
+      factors.title = context.historical ? 'Agreement factors for the restored native history checkpoint' : 'Agreement factors for the completed fit';
+    }
+    const data = document.querySelector('[data-desktop-folder]');
+    if (data) data.title = context.originalDataFolder || 'Original experimental PXRD path unavailable';
+    if (context.warning !== shownWarning) {
+      shownWarning = context.warning;
+      const notice = outputNotice();
+      if (notice.textContent !== shownWarning) notice.textContent = shownWarning;
+    }
+    if (!context.restoredFit) {
+      if (historicalCurves) {
+        historicalKey = null;
+        historicalCurves = null;
+        for (const div of plots) if (div.isConnected) await library.__desktopRender(div, running ? latest : null);
+      }
+    } else if (context.restoredFit !== historicalKey && library && plots.size) {
+      const snapshot = await fetch('/api/desktop/plot?max_points=6000');
+      if (!snapshot.ok) return;
+      const fit = await snapshot.json();
+      historicalKey = context.restoredFit;
+      historicalCurves = fit.curves;
+      rankPhaseColors(fit.phaseQuantities?.phases);
+      for (const div of plots) if (div.isConnected) await library.__desktopRender(div, historicalCurves);
+    }
+  }
   const colors = { observed: '#1a1a1a', calculated: '#ff7f0e', background: '#b5793a', difference: '#737373', reflections: '#1a1a1a' };
   const role = trace => trace.name === 'observed' ? 'observed' : trace.name === 'calculated' ? 'calculated'
     : trace.name === 'background' ? 'background' : trace.yaxis === 'y2' ? 'difference' : trace.yaxis === 'y3' ? 'reflections' : null;
@@ -455,7 +733,7 @@
       const state = div.__desktop;
       if(data.some(t => role(t)==='calculated' || role(t)==='difference')) state.upstreamFitted=true;
       state.baseData = data; state.baseLayout = layout; state.config = config;
-      const [traces, next] = decorate(data, layout, state, running ? latest : null);
+      const [traces, next] = decorate(data, layout, state, running ? latest : historicalCurves);
       const result = await react(div, traces, next, { ...config, scrollZoom: true, doubleClick: 'reset+autosize', displaylogo: false, displayModeBar: false });
       const observedX = traces.find(trace => role(trace) === 'observed')?.x;
       if (!state.xBounds && observedX?.length > 1) {
@@ -566,7 +844,7 @@
       event.preventDefault(); event.stopImmediatePropagation();
       const axis=drag.axis;
       div.__desktop.offsets[drag.key]=drag.start+axis.p2d(event.clientY-drag.rectTop-axis._offset)-axis.p2d(drag.y-drag.rectTop-axis._offset);
-      void Plotly.__desktopRender(div, running ? latest : null);
+      void Plotly.__desktopRender(div, running ? latest : historicalCurves);
     }, true);
     const end = event => { if(drag){event.stopImmediatePropagation();drag=null;if(div.hasPointerCapture(event.pointerId))div.releasePointerCapture(event.pointerId);} };
     div.addEventListener('pointerup',end,true);div.addEventListener('pointercancel',end,true);
@@ -578,6 +856,10 @@
   if(stored)install(stored);
   async function poll() {
     try {
+      if (performance.now() - contextAt > 750) {
+        contextAt = performance.now();
+        await refreshContext();
+      }
       if(library && plots.size){
         const response=await fetch('/api/desktop/live');
         if(!response.ok)throw new Error('Live plot unavailable');

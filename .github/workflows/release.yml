@@ -2,6 +2,8 @@ name: Release Windows application
 
 on:
   push:
+    branches:
+      - 'codex/xray-suite-4.0.0-packaging'
     tags:
       - 'v*'
   workflow_dispatch:
@@ -30,7 +32,7 @@ jobs:
       CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
 
     steps:
-      - name: Check out release tag
+      - name: Check out release tag or candidate branch
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
@@ -51,25 +53,21 @@ jobs:
           } else {
             '${{ github.ref_name }}'
           }
-
-          if ($tag -notmatch '^v(?<version>\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$') {
-            throw "Release tag '$tag' must use semantic version syntax such as v1.2.3 or v1.2.3-beta.1."
-          }
-
-          git show-ref --verify --quiet "refs/tags/$tag"
-          if ($LASTEXITCODE -ne 0) {
-            throw "Tag '$tag' does not exist. Create and push the tag before running this workflow."
-          }
-
-          $tagCommit = (git rev-list -n 1 $tag).Trim()
-          $headCommit = (git rev-parse HEAD).Trim()
-          if ($tagCommit -ne $headCommit) {
-            throw "Checked-out commit $headCommit does not match tag '$tag' at $tagCommit."
-          }
-
+          $candidate = $env:GITHUB_REF -eq 'refs/heads/codex/xray-suite-4.0.0-packaging'
           $packageVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if ($packageVersion -ne $Matches.version) {
-            throw "Tag version '$($Matches.version)' does not match package.json version '$packageVersion'."
+
+          if (-not $candidate) {
+            if ($tag -notmatch '^v(?<version>\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$') {
+              throw "Release tag '$tag' must use semantic version syntax such as v1.2.3 or v1.2.3-beta.1."
+            }
+            git show-ref --verify --quiet "refs/tags/$tag"
+            if ($LASTEXITCODE -ne 0) { throw "Tag '$tag' does not exist." }
+            $tagCommit = (git rev-list -n 1 $tag).Trim()
+            $headCommit = (git rev-parse HEAD).Trim()
+            if ($tagCommit -ne $headCommit) { throw "Checked-out commit $headCommit does not match tag '$tag' at $tagCommit." }
+            if ($packageVersion -ne $Matches.version) {
+              throw "Tag version '$($Matches.version)' does not match package.json version '$packageVersion'."
+            }
           }
           # package-lock.json has a valid empty-string key under "packages" for the root package.
           # PowerShell object mode rejects that key, so parse as a hashtable instead.
@@ -99,10 +97,41 @@ jobs:
         run: npm run test:refinement
 
       - name: Run complete test suite
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         run: npm run test:all
 
       - name: Package Windows installers
         run: npm run package -- --publish never
+
+      - name: Verify the installed Windows application and uninstaller
+        shell: pwsh
+        run: |
+          $installer = Resolve-Path "release/X-ray-Suite-Setup-${{ steps.release.outputs.version }}-x64.exe"
+          $installation = Join-Path $env:RUNNER_TEMP 'X-ray Suite install smoke'
+          $work = Join-Path $env:RUNNER_TEMP 'X-ray Suite independent user project.txt'
+          Set-Content -LiteralPath $work -Value 'must survive uninstall'
+          $setup = Start-Process -FilePath $installer -ArgumentList '/S', '/currentuser', "/D=$installation" -WindowStyle Hidden -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Installer exit code $($setup.ExitCode)" }
+          $app = Join-Path $installation 'X-ray Suite.exe'
+          $uninstaller = Join-Path $installation 'Uninstall X-ray Suite.exe'
+          try {
+            if (-not (Test-Path -LiteralPath $app)) { throw 'Application missing from selected directory.' }
+            $shell = New-Object -ComObject WScript.Shell
+            foreach ($folder in @([Environment]::GetFolderPath('DesktopDirectory'), [Environment]::GetFolderPath('Programs'))) {
+              $shortcut = Join-Path $folder 'X-ray Suite.lnk'
+              if (-not (Test-Path -LiteralPath $shortcut) -or $shell.CreateShortcut($shortcut).TargetPath -ne $app) {
+                throw "Missing or incorrect shortcut: $shortcut"
+              }
+            }
+            node scripts/packaged-smoke.mjs "$app" --native-tutorial
+            if ($LASTEXITCODE -ne 0) { throw 'Installed application smoke test failed.' }
+          } finally {
+            if (Test-Path -LiteralPath $uninstaller) {
+              $uninstall = Start-Process -FilePath $uninstaller -ArgumentList '/S', '/currentuser' -WindowStyle Hidden -Wait -PassThru
+              if ($uninstall.ExitCode -ne 0 -or (Test-Path -LiteralPath $app)) { throw 'Uninstall failed.' }
+              if ((Get-Content -Raw -LiteralPath $work).Trim() -ne 'must survive uninstall') { throw 'Uninstall affected user data.' }
+            } else { throw 'Uninstaller missing.' }
+          }
 
       - name: Verify Windows signatures
         if: env.CSC_LINK != ''
@@ -124,8 +153,8 @@ jobs:
         shell: pwsh
         run: |
           $installers = @(Get-ChildItem release -File -Filter '*.exe' | Sort-Object Name)
-          if ($installers.Count -lt 2) {
-            throw "Expected both NSIS and portable executables, but found $($installers.Count)."
+          if ($installers.Count -ne 1 -or $installers[0].Name -ne 'X-ray-Suite-Setup-${{ steps.release.outputs.version }}-x64.exe') {
+            throw "Expected one assisted x64 NSIS installer, found $($installers.Name -join ', ')."
           }
 
           $checksums = $installers | ForEach-Object {
@@ -138,7 +167,7 @@ jobs:
       - name: Retain packaged assets
         uses: actions/upload-artifact@v6
         with:
-          name: cif-crystal-data-${{ steps.release.outputs.version }}-windows
+          name: X-ray-Suite-${{ steps.release.outputs.version }}-windows-x64
           path: |
             release/*.exe
             release/SHA256SUMS.txt
@@ -148,13 +177,14 @@ jobs:
           compression-level: 0
 
       - name: Attest installers and SBOM
-        if: github.event.repository.visibility == 'public'
+        if: github.event.repository.visibility == 'public' && (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch')
         uses: actions/attest@v4
         with:
           subject-path: release/*.exe
           sbom-path: release/sbom.cdx.json
 
       - name: Publish GitHub Release
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -168,7 +198,7 @@ jobs:
               Sort-Object Name |
               ForEach-Object { $_.FullName }
           )
-          if ($assets.Count -lt 4) {
+          if ($assets.Count -lt 3) {
             throw "Release asset list is incomplete: $($assets -join ', ')"
           }
 
@@ -182,7 +212,7 @@ jobs:
               '--repo', $env:GITHUB_REPOSITORY,
               '--verify-tag',
               '--notes-file', 'RELEASE_NOTES.md',
-              '--title', "CIF Crystal Data $env:RELEASE_VERSION"
+              '--title', "X-ray Suite $env:RELEASE_VERSION"
             )
             if ($env:IS_PRERELEASE -eq 'true') {
               $arguments += '--prerelease'

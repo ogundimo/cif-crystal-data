@@ -1,12 +1,12 @@
 # macOS installers
 
 The macOS build configuration produces separate DMG installers and ZIP archives
-for Apple Silicon (`arm64`) and Intel (`x64`). Each includes the PDF manual,
-JSmol and a native Python/rietx runtime. Users do not need to install Python.
+for Apple Silicon (`arm64`) and Intel (`x64`). Each includes the 4.0.0 PDF
+manual, NaCl tutorial, JSmol and a native Python runtime with RietX 1.4.0.
+Users do not need to install Python.
 
-These builds must run on macOS. The configuration has been checked on Windows;
-the first native build and installation checks are still required before calling
-the Mac packages release-ready. The existing Windows installers are unchanged.
+These builds must run on macOS. For the current source, the native builds and
+installation checks are still required before distributing the Mac packages.
 
 ## Build both architectures with GitHub Actions
 
@@ -17,12 +17,13 @@ the Mac packages release-ready. The existing Windows installers are unchanged.
    the branch containing those changes.
 3. For an initial test build, leave **Sign with Developer ID and notarize with
    Apple** unchecked. Both architecture jobs run independently on native Macs.
-4. After successful checks, download the `CIF-Crystal-Data-mac-arm64` and
-   `CIF-Crystal-Data-mac-x64` artifacts. Each contains a DMG, ZIP and SHA-256 list.
+4. After successful checks, download the `X-ray-Suite-mac-arm64-unsigned-test`
+   and `X-ray-Suite-mac-x64-unsigned-test` artifacts, or the corresponding
+   `-signed` artifacts. Each contains a DMG, ZIP and SHA-256 list.
    Artifacts are retained for 14 days; the workflow does not publish a release.
 
 Use the `arm64` DMG on a Mac with an Apple chip and the `x64` DMG on an Intel Mac.
-Open the disk image, drag **CIF Crystal Data** into **Applications**, and launch
+Open the disk image, drag **X-ray Suite** into **Applications**, and launch
 the installed copy. The ZIP is an alternative app-bundle distribution.
 
 ## Developer ID signing and notarization
@@ -55,8 +56,6 @@ An Apple Silicon build requires native ARM Node.js, not Node under Rosetta.
 ```sh
 npm ci
 npm run setup:refinement:mac
-npm test
-npm run test:refinement
 npm run package:mac
 ```
 
@@ -73,17 +72,24 @@ methods, with potentially slower fitting. Apple Silicon uses the compiled tier.
 Both configurations must pass the same numerical and checkpoint tests.
 
 Output names include the app version and architecture, for example
-`CIF Crystal Data-1.1.0-mac-arm64.dmg`. The packaging command always builds the
+`X-ray-Suite-4.0.0-mac-arm64.dmg`. The packaging command always builds the
 host architecture and never publishes automatically. With `CSC_LINK` and the
 Apple credentials above in the environment, it signs and notarizes; otherwise
 it creates an ad-hoc-signed test build.
 
 ## Native verification
 
-The workflow checks the bundled interpreter at its relocated path inside the
-app, verifies code signatures, and runs the packaged application with an isolated
-temporary profile. The smoke check covers the manual, CIF import/search/export,
-rendering, all three refinement methods and database persistence after restart.
+The workflow mounts the DMG and copies the app into a temporary Applications
+folder. It verifies app metadata, native architecture and code signatures,
+then runs the packaged executable with an isolated profile. The smoke check
+covers the manual, CIF import/search/export, JSmol, Quick Match, the NaCl
+Rietveld stages, project reopening, listing and figure export, and clean
+shutdown. The separate runtime tests cover Le Bail, Pawley and Rietveld.
+
+The manual and tutorial are in `X-ray Suite.app/Contents/Resources/docs`.
+Copy `manual-example` to a writable folder before working through Chapter 11.
+Open its `.lst` as a saved report. Open the copied `.rex` using RietX's
+**Work Folder → Open Existing RietX Project…**.
 
 Before distributing a release, also install the DMG on a separate Mac for each
 architecture, launch it from Applications, open the manual and run refinement.

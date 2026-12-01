@@ -1,8 +1,9 @@
 import { isPxrdEligible, INCOMPLETE_STRUCTURE } from '../shared/structureEligibility';
 import { registerRietxGui } from './rietxGui';
+import { startupTiming, startupTracing } from './startupTiming';
 import { app, BrowserWindow, ipcMain, dialog, shell } from 'electron';
-import { readFile, stat, writeFile } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
+import { stat, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {
   EntryRow,
@@ -14,8 +15,7 @@ import type {
 import { validateSearchFilter } from './searchFilterValidation';
 import { ImportWorkerError, runImportWorker } from './importRunner';
 import { buildDatabaseInitializationMessage } from './databaseDiagnostics';
-import { buildCifExportFilename, buildPxrdExportFilename } from './exportCif';
-import { splitCifDataBlocks } from '../parser/cifParser';
+import { buildCifExportFilename, buildPxrdExportFilename, exportCifBlock, readCifDataBlock } from './exportCif';
 import { resolvePublication } from './publicationResolver';
 import { getExperimental, registerRefinementHandlers } from './refinement';
 import { registerPlotExportHandlers } from './plotExport';
@@ -23,6 +23,8 @@ import { movableWindowBounds,recoverMovableWindow } from './windowBounds';
 import type { Rectangle } from 'electron';
 import { storedStructureCif } from './refinementSource';
 import { XRAY_WAVELENGTHS, REFINEMENT_METHODS, METHOD_LABELS, type RefinementMethod } from '../shared/refinement';
+
+startupTiming('main.module', { pid: process.pid, processUptimeMs: process.uptime() * 1000 });
 
 // Keep existing databases, settings and refinement projects across the rename.
 const existingUserData = app.getPath('userData');
@@ -37,14 +39,6 @@ let dataMutationInFlight: 'import' | 'refresh' | 'clear' | null = null;
 let lastDatabaseErrorMessage: string | null = null;
 const refinementWindows = new Map<string, BrowserWindow>();
 let refinementBounds:Rectangle|undefined;
-
-async function readCifDataBlock(sourcePath: string, blockIndex: number): Promise<string> {
-  const text = await readFile(sourcePath, 'utf8');
-  const blocks = splitCifDataBlocks(text);
-  const block = blocks[blockIndex];
-  if (!block) throw new Error(`CIF data block ${blockIndex + 1} is no longer available.`);
-  return block.text;
-}
 
 function databaseInitializationError(error: unknown): Error {
   const databasePath = join(app.getPath('userData'), 'cif-local.db');
@@ -63,13 +57,17 @@ function databaseInitializationError(error: unknown): Error {
  */
 function getDbModule(): Promise<DbModule> {
   if (!dbReady) {
+    startupTiming('database.module.begin');
     dbReady = import('./db')
       .then((database) => {
+        startupTiming('database.open.begin');
         database.initDb(app.getPath('userData'), app.getVersion());
+        startupTiming('database.open.end');
         lastDatabaseErrorMessage = null;
         return database;
       })
       .catch((error) => {
+        startupTiming('database.error');
         dbReady = null;
         throw databaseInitializationError(error);
       });
@@ -78,6 +76,7 @@ function getDbModule(): Promise<DbModule> {
 }
 
 function createWindow(): void {
+  startupTiming('window.create.begin');
   const win = new BrowserWindow({
     title: 'X-ray Suite',
     width: 1200,
@@ -93,6 +92,20 @@ function createWindow(): void {
     }
   });
 
+  startupTiming('window.create.end');
+  if (startupTracing) {
+    if (win.isVisible()) startupTiming('window.visible');
+    else win.once('show', () => startupTiming('window.visible'));
+    win.once('ready-to-show', () => startupTiming('window.firstFrame'));
+    win.webContents.once('did-finish-load', () => startupTiming('renderer.loaded'));
+    win.webContents.ipc.on('cif:startupTiming', (event, stage: unknown, timeMs: unknown) => {
+      if (event.senderFrame === win.webContents.mainFrame && typeof stage === 'string' &&
+          /^[a-zA-Z.]{1,64}$/.test(stage) && typeof timeMs === 'number' && Number.isFinite(timeMs)) {
+        startupTiming(stage, undefined, timeMs);
+      }
+    });
+  }
+
   let detachedBounds:Rectangle|undefined;
   win.webContents.setWindowOpenHandler(({url,frameName})=>{
     if(url!=='about:blank'||frameName!=='xray-structure-editor')return {action:'deny'};
@@ -107,6 +120,7 @@ function createWindow(): void {
     recoverMovableWindow(child,360,240,bounds=>{detachedBounds=bounds;});
   });
 
+  startupTiming('renderer.load.begin');
   if (process.env.ELECTRON_RENDERER_URL) {
     win.loadURL(process.env.ELECTRON_RENDERER_URL);
   } else {
@@ -120,6 +134,7 @@ app.on('browser-window-created', (_event, window) => {
 });
 
 app.whenReady().then(() => {
+  startupTiming('main.ready');
   registerPlotExportHandlers(__dirname);
   [registerRefinementHandlers, registerRietxGui].forEach(register => register(async entryId => {
     const database = await getDbModule();
@@ -187,7 +202,13 @@ app.whenReady().then(() => {
     } catch (error) { win.destroy(); throw error; }
   });
   ipcMain.handle('cif:getAllEntries', async () => (await getDbModule()).getAllEntries());
-  ipcMain.handle('cif:getEntryCount', async () => (await getDbModule()).getEntryCount());
+  ipcMain.handle('cif:getEntryCount', async () => {
+    const database = await getDbModule();
+    startupTiming('database.count.begin');
+    const count = database.getEntryCount();
+    startupTiming('database.count.end');
+    return count;
+  });
   ipcMain.handle('cif:getAtomSites', async (_event, entryId: unknown) => {
     if (typeof entryId !== 'number' || !Number.isInteger(entryId) || entryId < 1) {
       throw new TypeError('Invalid entry id');
@@ -239,11 +260,6 @@ app.whenReady().then(() => {
     const source = (await getDbModule()).getCifExportSource(entryId);
     if (!source) throw new Error('The selected compound is no longer in the database.');
     if (!source.source_path) throw new Error('The original CIF file location is unavailable.');
-    try {
-      if (!(await stat(source.source_path)).isFile()) throw new Error('Path is not a file');
-    } catch {
-      throw new Error(`The original CIF file could not be found: ${source.source_path}`);
-    }
 
     const fileName = buildCifExportFilename(source.formula, source.sg_number);
     const options = {
@@ -252,16 +268,13 @@ app.whenReady().then(() => {
       filters: [{ name: 'Crystallographic Information File', extensions: ['cif'] }]
     };
     const win = BrowserWindow.fromWebContents(event.sender);
-    const result = win
-      ? await dialog.showSaveDialog(win, options)
-      : await dialog.showSaveDialog(options);
-    if (result.canceled || !result.filePath) return { exported: false };
-    if (resolve(result.filePath) === resolve(source.source_path)) {
-      throw new Error('Choose a different destination so the imported source file is not overwritten.');
-    }
-    const contents = await readCifDataBlock(source.source_path, source.data_block_index);
-    await writeFile(result.filePath, contents, 'utf8');
-    return { exported: true, fileName: basename(result.filePath) };
+    const destination = await exportCifBlock(source.source_path, source.data_block_index, async () => {
+      const result = win
+        ? await dialog.showSaveDialog(win, options)
+        : await dialog.showSaveDialog(options);
+      return result.canceled ? undefined : result.filePath;
+    });
+    return destination ? { exported: true, fileName: basename(destination) } : { exported: false };
   });
 
   ipcMain.handle('cif:exportPxrd', async (event, entryId: unknown, contents: unknown) => {
@@ -349,12 +362,20 @@ app.whenReady().then(() => {
     });
   });
 
-  ipcMain.handle('cif:restraints', async (_e, filter: SearchFilter) =>
-    (await getDbModule()).computeRestraints(validateSearchFilter(filter))
-  );
-  ipcMain.handle('cif:availableElements', async (_e, filter: SearchFilter) =>
-    (await getDbModule()).availableElements(validateSearchFilter(filter))
-  );
+  ipcMain.handle('cif:restraints', async (_e, filter: SearchFilter) => {
+    const database = await getDbModule();
+    startupTiming('database.restraints.begin');
+    const result = database.computeRestraints(validateSearchFilter(filter));
+    startupTiming('database.restraints.end');
+    return result;
+  });
+  ipcMain.handle('cif:availableElements', async (_e, filter: SearchFilter) => {
+    const database = await getDbModule();
+    startupTiming('database.availableElements.begin');
+    const result = database.availableElements(validateSearchFilter(filter));
+    startupTiming('database.availableElements.end');
+    return result;
+  });
 
   ipcMain.handle('cif:importCifFolder', async (event) => {
     if (dataMutationInFlight) throw new Error('A CIF data operation is already in progress');
@@ -393,7 +414,9 @@ app.whenReady().then(() => {
         throw new Error('No CIF folder has been selected. Use Import CIFs first.');
       }
       try {
+        startupTiming('index.folderStat.begin');
         if (!(await stat(folderPath)).isDirectory()) throw new Error('Path is not a directory');
+        startupTiming('index.folderStat.end');
       } catch {
         throw new Error(`The saved CIF folder is no longer available: ${folderPath}`);
       }
